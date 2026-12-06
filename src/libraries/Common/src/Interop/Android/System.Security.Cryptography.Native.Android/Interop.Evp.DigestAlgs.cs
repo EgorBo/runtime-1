@@ -9,54 +9,86 @@ internal static partial class Interop
 {
     internal static partial class Crypto
     {
-        private static volatile IntPtr s_evpMd5;
-        private static volatile IntPtr s_evpSha1;
-        private static volatile IntPtr s_evpSha256;
-        private static volatile IntPtr s_evpSha384;
-        private static volatile IntPtr s_evpSha512;
-
         [LibraryImport(Libraries.AndroidCryptoNative)]
         private static partial IntPtr CryptoNative_EvpMd5();
 
-        internal static IntPtr EvpMd5() =>
-            s_evpMd5 != IntPtr.Zero ? s_evpMd5 : (s_evpMd5 = CryptoNative_EvpMd5());
+        [LibraryImport(Libraries.AndroidCryptoNative)]
+        private static partial IntPtr CryptoNative_EvpSha1();
 
         [LibraryImport(Libraries.AndroidCryptoNative)]
-        internal static partial IntPtr CryptoNative_EvpSha1();
-
-        internal static IntPtr EvpSha1() =>
-            s_evpSha1 != IntPtr.Zero ? s_evpSha1 : (s_evpSha1 = CryptoNative_EvpSha1());
+        private static partial IntPtr CryptoNative_EvpSha256();
 
         [LibraryImport(Libraries.AndroidCryptoNative)]
-        internal static partial IntPtr CryptoNative_EvpSha256();
-
-        internal static IntPtr EvpSha256() =>
-            s_evpSha256 != IntPtr.Zero ? s_evpSha256 : (s_evpSha256 = CryptoNative_EvpSha256());
+        private static partial IntPtr CryptoNative_EvpSha384();
 
         [LibraryImport(Libraries.AndroidCryptoNative)]
-        internal static partial IntPtr CryptoNative_EvpSha384();
+        private static partial IntPtr CryptoNative_EvpSha512();
 
-        internal static IntPtr EvpSha384() =>
-            s_evpSha384 != IntPtr.Zero ? s_evpSha384 : (s_evpSha384 = CryptoNative_EvpSha384());
+        private static int GetEvpMdSize(IntPtr evp) => evp != IntPtr.Zero ? EvpMdSize(evp) : 0;
 
-        [LibraryImport(Libraries.AndroidCryptoNative)]
-        internal static partial IntPtr CryptoNative_EvpSha512();
-
-        internal static IntPtr EvpSha512() =>
-            s_evpSha512 != IntPtr.Zero ? s_evpSha512 : (s_evpSha512 = CryptoNative_EvpSha512());
-
-        internal static IntPtr HashAlgorithmToEvp(string hashAlgorithmId) => hashAlgorithmId switch
+        // Lazy per-algorithm holders cache both the native algorithm ID and its reported size via CLR type initialization.
+        private static class EvpMd5Holder
         {
-            HashAlgorithmNames.SHA1 => EvpSha1(),
-            HashAlgorithmNames.SHA256 => EvpSha256(),
-            HashAlgorithmNames.SHA384 => EvpSha384(),
-            HashAlgorithmNames.SHA512 => EvpSha512(),
-            HashAlgorithmNames.MD5 => EvpMd5(),
-            HashAlgorithmNames.SHA3_256 or HashAlgorithmNames.SHA3_384 or HashAlgorithmNames.SHA3_512 =>
-                throw new PlatformNotSupportedException(),
-            HashAlgorithmNames.SHAKE128 or HashAlgorithmNames.SHAKE256 => throw new PlatformNotSupportedException(),
-            _ => throw new CryptographicException(SR.Format(SR.Cryptography_UnknownHashAlgorithm, hashAlgorithmId))
-        };
+            internal static readonly IntPtr Evp = CryptoNative_EvpMd5();
+            internal static readonly int Size = GetEvpMdSize(Evp);
+        }
+
+        private static class EvpSha1Holder
+        {
+            internal static readonly IntPtr Evp = CryptoNative_EvpSha1();
+            internal static readonly int Size = GetEvpMdSize(Evp);
+        }
+
+        private static class EvpSha256Holder
+        {
+            internal static readonly IntPtr Evp = CryptoNative_EvpSha256();
+            internal static readonly int Size = GetEvpMdSize(Evp);
+        }
+
+        private static class EvpSha384Holder
+        {
+            internal static readonly IntPtr Evp = CryptoNative_EvpSha384();
+            internal static readonly int Size = GetEvpMdSize(Evp);
+        }
+
+        private static class EvpSha512Holder
+        {
+            internal static readonly IntPtr Evp = CryptoNative_EvpSha512();
+            internal static readonly int Size = GetEvpMdSize(Evp);
+        }
+
+        internal static IntPtr HashAlgorithmToEvp(string hashAlgorithmId) =>
+            HashAlgorithmToEvp(hashAlgorithmId, out _);
+
+        internal static IntPtr HashAlgorithmToEvp(string hashAlgorithmId, out int hashSizeInBytes)
+        {
+            switch (hashAlgorithmId)
+            {
+                case HashAlgorithmNames.SHA1:
+                    hashSizeInBytes = EvpSha1Holder.Size;
+                    return EvpSha1Holder.Evp;
+                case HashAlgorithmNames.SHA256:
+                    hashSizeInBytes = EvpSha256Holder.Size;
+                    return EvpSha256Holder.Evp;
+                case HashAlgorithmNames.SHA384:
+                    hashSizeInBytes = EvpSha384Holder.Size;
+                    return EvpSha384Holder.Evp;
+                case HashAlgorithmNames.SHA512:
+                    hashSizeInBytes = EvpSha512Holder.Size;
+                    return EvpSha512Holder.Evp;
+                case HashAlgorithmNames.MD5:
+                    hashSizeInBytes = EvpMd5Holder.Size;
+                    return EvpMd5Holder.Evp;
+                case HashAlgorithmNames.SHA3_256:
+                case HashAlgorithmNames.SHA3_384:
+                case HashAlgorithmNames.SHA3_512:
+                case HashAlgorithmNames.SHAKE128:
+                case HashAlgorithmNames.SHAKE256:
+                    throw new PlatformNotSupportedException();
+                default:
+                    throw new CryptographicException(SR.Format(SR.Cryptography_UnknownHashAlgorithm, hashAlgorithmId));
+            }
+        }
 
         internal static bool HashAlgorithmSupported(string hashAlgorithmId)
         {

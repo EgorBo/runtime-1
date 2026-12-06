@@ -37,10 +37,8 @@ namespace System.Security.Cryptography
                 ReadOnlySpan<byte> source,
                 Span<byte> destination)
             {
-                IntPtr evpType = Interop.Crypto.HashAlgorithmToEvp(hashAlgorithmId);
+                IntPtr evpType = Interop.Crypto.HashAlgorithmToEvp(hashAlgorithmId, out int hashSize);
                 Debug.Assert(evpType != IntPtr.Zero);
-
-                int hashSize = Interop.Crypto.EvpMdSize(evpType);
 
                 if (hashSize <= 0 || destination.Length < hashSize)
                 {
@@ -55,10 +53,8 @@ namespace System.Security.Cryptography
 
             public static unsafe int HashData(string hashAlgorithmId, ReadOnlySpan<byte> source, Span<byte> destination)
             {
-                IntPtr evpType = Interop.Crypto.HashAlgorithmToEvp(hashAlgorithmId);
+                IntPtr evpType = Interop.Crypto.HashAlgorithmToEvp(hashAlgorithmId, out int hashSize);
                 Debug.Assert(evpType != IntPtr.Zero);
-
-                int hashSize = Interop.Crypto.EvpMdSize(evpType);
 
                 if (hashSize <= 0 || destination.Length < hashSize)
                     throw new CryptographicException();
