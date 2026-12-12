@@ -3989,8 +3989,12 @@ public:
     var_types gtTypeForNullCheck(GenTree* tree);
     void gtChangeOperToNullCheck(GenTree* tree);
 
-    GenTree* gtNewAtomicNode(
-        genTreeOps oper, var_types type, GenTree* addr, GenTree* value, GenTree* comparand = nullptr);
+    GenTree* gtNewAtomicNode(genTreeOps   oper,
+                             var_types    type,
+                             GenTree*     addr,
+                             GenTree*     value,
+                             GenTree*     comparand  = nullptr,
+                             GenTreeFlags orderFlags = GTF_ATOMIC_SEQ_CST);
 
     GenTree* gtNewTempStore(unsigned         tmp,
                             GenTree*         val,

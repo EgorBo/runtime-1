@@ -9759,6 +9759,25 @@ JITDBGAPI void __cdecl cTreeFlags(Compiler* comp, GenTree* tree)
                 }
                 break;
 
+            case GT_LOCKADD:
+            case GT_XAND:
+            case GT_XORR:
+            case GT_XADD:
+            case GT_XCHG:
+            case GT_CMPXCHG:
+                if ((tree->gtFlags & GTF_ATOMIC_ORDER_MASK) != GTF_ATOMIC_SEQ_CST)
+                {
+                    if ((tree->gtFlags & GTF_ATOMIC_ACQUIRE) != 0)
+                    {
+                        chars += printf("[ATOMIC_ACQ]");
+                    }
+                    if ((tree->gtFlags & GTF_ATOMIC_RELEASE) != 0)
+                    {
+                        chars += printf("[ATOMIC_REL]");
+                    }
+                }
+                break;
+
             case GT_CALL:
 
                 if (tree->gtFlags & GTF_CALL_UNMANAGED)

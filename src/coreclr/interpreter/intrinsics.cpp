@@ -154,11 +154,11 @@ NamedIntrinsic GetNamedIntrinsic(COMP_HANDLE compHnd, CORINFO_METHOD_HANDLE comp
     {
         if (!strcmp(className, "Interlocked"))
         {
-            if (!strcmp(methodName, "CompareExchange"))
+            if (!strcmp(methodName, "CompareExchange") || !strcmp(methodName, "CompareExchangeAcquire"))
                 return NI_System_Threading_Interlocked_CompareExchange;
             else if (!strcmp(methodName, "Exchange"))
                 return NI_System_Threading_Interlocked_Exchange;
-            else if (!strcmp(methodName, "ExchangeAdd"))
+            else if (!strcmp(methodName, "ExchangeAdd") || !strcmp(methodName, "ExchangeAddRelease"))
                 return NI_System_Threading_Interlocked_ExchangeAdd;
             else if (!strcmp(methodName, "MemoryBarrier"))
                 return NI_System_Threading_Interlocked_MemoryBarrier;

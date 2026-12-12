@@ -3697,8 +3697,10 @@ GenTree* Compiler::impIntrinsic(CORINFO_CLASS_HANDLE    clsHnd,
             case NI_System_Threading_Interlocked_And:
             case NI_System_Threading_Interlocked_Or:
             case NI_System_Threading_Interlocked_CompareExchange:
+            case NI_System_Threading_Interlocked_CompareExchangeAcquire:
             case NI_System_Threading_Interlocked_Exchange:
             case NI_System_Threading_Interlocked_ExchangeAdd:
+            case NI_System_Threading_Interlocked_ExchangeAddRelease:
             case NI_System_Threading_Interlocked_MemoryBarrier:
             case NI_System_Threading_Volatile_Read:
             case NI_System_Threading_Volatile_Write:
@@ -4519,6 +4521,7 @@ GenTree* Compiler::impIntrinsic(CORINFO_CLASS_HANDLE    clsHnd,
 #if defined(TARGET_XARCH) || defined(TARGET_ARM64) || defined(TARGET_RISCV64)
             // TODO-ARM-CQ: reenable treating InterlockedCmpXchg32 operation as intrinsic
             case NI_System_Threading_Interlocked_CompareExchange:
+            case NI_System_Threading_Interlocked_CompareExchangeAcquire:
             {
                 var_types retType = JITtype2varType(sig->retType);
 
@@ -4557,14 +4560,18 @@ GenTree* Compiler::impIntrinsic(CORINFO_CLASS_HANDLE    clsHnd,
                     // small types need the comparand to have its upper bits zeroed
                     op3 = gtNewCastNode(genActualType(callType), op3, /* uns */ false, varTypeToUnsigned(callType));
                 }
-                GenTree* op2 = impPopStack().val; // value
-                GenTree* op1 = impPopStack().val; // location
-                retNode      = gtNewAtomicNode(GT_CMPXCHG, callType, op1, op2, op3);
+                GenTree*     op2        = impPopStack().val; // value
+                GenTree*     op1        = impPopStack().val; // location
+                GenTreeFlags orderFlags = (ni == NI_System_Threading_Interlocked_CompareExchangeAcquire)
+                                              ? GTF_ATOMIC_ACQUIRE
+                                              : GTF_ATOMIC_SEQ_CST;
+                retNode                 = gtNewAtomicNode(GT_CMPXCHG, callType, op1, op2, op3, orderFlags);
                 break;
             }
 
             case NI_System_Threading_Interlocked_Exchange:
             case NI_System_Threading_Interlocked_ExchangeAdd:
+            case NI_System_Threading_Interlocked_ExchangeAddRelease:
             {
                 var_types retType = JITtype2varType(sig->retType);
 
@@ -4607,8 +4614,12 @@ GenTree* Compiler::impIntrinsic(CORINFO_CLASS_HANDLE    clsHnd,
                 //   val
                 //   field_addr (for example)
                 //
-                retNode = gtNewAtomicNode(ni == NI_System_Threading_Interlocked_ExchangeAdd ? GT_XADD : GT_XCHG,
-                                          callType, op1, op2);
+                const bool isExchangeAdd = (ni == NI_System_Threading_Interlocked_ExchangeAdd) ||
+                                           (ni == NI_System_Threading_Interlocked_ExchangeAddRelease);
+                GenTreeFlags orderFlags = (ni == NI_System_Threading_Interlocked_ExchangeAddRelease)
+                                              ? GTF_ATOMIC_RELEASE
+                                              : GTF_ATOMIC_SEQ_CST;
+                retNode = gtNewAtomicNode(isExchangeAdd ? GT_XADD : GT_XCHG, callType, op1, op2, nullptr, orderFlags);
                 break;
             }
 #endif // defined(TARGET_XARCH) || defined(TARGET_ARM64) || defined(TARGET_RISCV64)
@@ -12659,6 +12670,10 @@ NamedIntrinsic Compiler::lookupNamedIntrinsic(CORINFO_METHOD_HANDLE method)
                         {
                             result = NI_System_Threading_Interlocked_CompareExchange;
                         }
+                        else if (strcmp(methodName, "CompareExchangeAcquire") == 0)
+                        {
+                            result = NI_System_Threading_Interlocked_CompareExchangeAcquire;
+                        }
                         else if (strcmp(methodName, "Exchange") == 0)
                         {
                             result = NI_System_Threading_Interlocked_Exchange;
@@ -12666,6 +12681,10 @@ NamedIntrinsic Compiler::lookupNamedIntrinsic(CORINFO_METHOD_HANDLE method)
                         else if (strcmp(methodName, "ExchangeAdd") == 0)
                         {
                             result = NI_System_Threading_Interlocked_ExchangeAdd;
+                        }
+                        else if (strcmp(methodName, "ExchangeAddRelease") == 0)
+                        {
+                            result = NI_System_Threading_Interlocked_ExchangeAddRelease;
                         }
                         else if (strcmp(methodName, "MemoryBarrier") == 0)
                         {

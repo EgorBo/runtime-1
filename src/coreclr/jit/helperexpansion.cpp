@@ -895,18 +895,6 @@ bool Compiler::fgExpandThreadLocalAccessForCall(BasicBlock** pBlock, Statement* 
         newFirstStmt = newFirstStmt->GetNextStmt();
     }
 
-    GenTreeLclVar* threadStaticBlockLcl = nullptr;
-
-    // Grab a temp to store result (it's assigned from either fastPathBb or fallbackBb)
-    unsigned threadStaticBlockLclNum         = lvaGrabTemp(true DEBUGARG("TLS field access"));
-    lvaTable[threadStaticBlockLclNum].lvType = callType;
-    threadStaticBlockLcl                     = gtNewLclvNode(threadStaticBlockLclNum, callType);
-
-    *callUse = gtClone(threadStaticBlockLcl);
-
-    fgMorphStmtBlockOps(block, stmt);
-    gtUpdateStmtSideEffects(stmt);
-
     GenTree* tlsValue                   = nullptr;
     unsigned tlsLclNum                  = lvaGrabTemp(true DEBUGARG("TLS access"));
     lvaTable[tlsLclNum].lvType          = TYP_I_IMPL;
@@ -1049,11 +1037,28 @@ bool Compiler::fgExpandThreadLocalAccessForCall(BasicBlock** pBlock, Statement* 
                           gtNewIconNode(threadStaticBlocksInfo.offsetOfBaseOfThreadLocalData, TYP_I_IMPL));
         offset = gtFoldExpr(offset);
 
-        GenTree* threadStaticBase      = gtNewOperNode(GT_ADD, TYP_I_IMPL, gtCloneExpr(tlsLclValueUse), offset);
-        GenTree* tlsStaticBaseStoreLcl = gtNewStoreLclVarNode(threadStaticBlockLclNum, threadStaticBase);
-
+        GenTree*    threadStaticBase = gtFoldExpr(gtNewOperNode(GT_ADD, TYP_I_IMPL, tlsLclValueUse, offset));
         BasicBlock* tlsBaseComputeBB = fgNewBBFromTreeAfter(BBJ_ALWAYS, prevBb, tlsValueDef, debugInfo, true);
-        fgInsertStmtAfter(tlsBaseComputeBB, tlsBaseComputeBB->firstStmt(), fgNewStmtFromTree(tlsStaticBaseStoreLcl));
+
+        if (callType == TYP_I_IMPL)
+        {
+            // Substitute directly so lowering can fold offset into a consuming field indirection.
+            *callUse = threadStaticBase;
+        }
+        else
+        {
+            unsigned threadStaticBlockLclNum         = lvaGrabTemp(true DEBUGARG("TLS field access"));
+            lvaTable[threadStaticBlockLclNum].lvType = callType;
+            *callUse                                 = gtNewLclvNode(threadStaticBlockLclNum, callType);
+            GenTree* tlsStaticBaseStoreLcl           = gtNewStoreLclVarNode(threadStaticBlockLclNum, threadStaticBase);
+            fgInsertStmtAfter(tlsBaseComputeBB, tlsBaseComputeBB->firstStmt(),
+                              fgNewStmtFromTree(tlsStaticBaseStoreLcl));
+        }
+
+        fgMorphStmtBlockOps(block, stmt);
+        gtUpdateStmtSideEffects(stmt);
+        gtSetStmtInfo(stmt);
+        fgSetStmtSeq(stmt);
 
         //
         // Update preds in all new blocks
@@ -1075,6 +1080,13 @@ bool Compiler::fgExpandThreadLocalAccessForCall(BasicBlock** pBlock, Statement* 
     }
     else
     {
+        unsigned threadStaticBlockLclNum         = lvaGrabTemp(true DEBUGARG("TLS field access"));
+        lvaTable[threadStaticBlockLclNum].lvType = callType;
+        *callUse                                 = gtNewLclvNode(threadStaticBlockLclNum, callType);
+
+        fgMorphStmtBlockOps(block, stmt);
+        gtUpdateStmtSideEffects(stmt);
+
         size_t offsetOfThreadStaticBlocksVal    = threadStaticBlocksInfo.offsetOfThreadStaticBlocks;
         size_t offsetOfMaxThreadStaticBlocksVal = threadStaticBlocksInfo.offsetOfMaxThreadStaticBlocks;
 

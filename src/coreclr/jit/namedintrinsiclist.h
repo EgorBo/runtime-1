@@ -199,8 +199,10 @@ enum NamedIntrinsic : unsigned short
     NI_System_Threading_Interlocked_And,
     NI_System_Threading_Interlocked_Or,
     NI_System_Threading_Interlocked_CompareExchange,
+    NI_System_Threading_Interlocked_CompareExchangeAcquire,
     NI_System_Threading_Interlocked_Exchange,
     NI_System_Threading_Interlocked_ExchangeAdd,
+    NI_System_Threading_Interlocked_ExchangeAddRelease,
     NI_System_Threading_Interlocked_MemoryBarrier,
 
     NI_System_Threading_Tasks_Task_ConfigureAwait,

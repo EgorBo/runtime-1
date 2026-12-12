@@ -3237,7 +3237,9 @@ void CodeGen::genLockedInstructions(GenTreeOp* treeNode)
 
     assert(treeNode->OperIs(GT_XCHG) || !varTypeIsSmall(treeNode->TypeGet()));
 
-    emitAttr dataSize = emitActualTypeSize(data);
+    emitAttr   dataSize  = emitActualTypeSize(data);
+    const bool isAcquire = treeNode->AsIndir()->IsAtomicAcquire();
+    const bool isRelease = treeNode->AsIndir()->IsAtomicRelease();
 
     if (m_compiler->compOpportunisticallyDependsOn(InstructionSet_Atomics))
     {
@@ -3250,10 +3252,12 @@ void CodeGen::genLockedInstructions(GenTreeOp* treeNode)
         switch (treeNode->gtOper)
         {
             case GT_XORR:
+                assert(isAcquire && isRelease);
                 GetEmitter()->emitIns_R_R_R(INS_ldsetal, dataSize, dataReg, targetReg, addrReg);
                 break;
             case GT_XAND:
             {
+                assert(isAcquire && isRelease);
                 // Grab a temp reg to perform `MVN` for dataReg first.
                 regNumber tempReg = internalRegisters.GetSingle(treeNode);
                 GetEmitter()->emitIns_R_R(INS_mvn, dataSize, tempReg, dataReg);
@@ -3262,6 +3266,7 @@ void CodeGen::genLockedInstructions(GenTreeOp* treeNode)
             }
             case GT_XCHG:
             {
+                assert(isAcquire && isRelease);
                 instruction ins = INS_swpal;
                 if (varTypeIsByte(treeNode->TypeGet()))
                 {
@@ -3275,8 +3280,12 @@ void CodeGen::genLockedInstructions(GenTreeOp* treeNode)
                 break;
             }
             case GT_XADD:
-                GetEmitter()->emitIns_R_R_R(INS_ldaddal, dataSize, dataReg, targetReg, addrReg);
+            {
+                instruction ins =
+                    isAcquire ? (isRelease ? INS_ldaddal : INS_ldadda) : (isRelease ? INS_ldaddl : INS_ldadd);
+                GetEmitter()->emitIns_R_R_R(ins, dataSize, dataReg, targetReg, addrReg);
                 break;
+            }
             default:
                 assert(!"Unexpected treeNode->gtOper");
         }
@@ -3321,30 +3330,29 @@ void CodeGen::genLockedInstructions(GenTreeOp* treeNode)
 
         // Emit code like this:
         //   retry:
-        //     ldxr loadReg, [addrReg]
+        //     ld[a]xr loadReg, [addrReg]
         //     add storeDataReg, loadReg, dataReg         # Only for GT_XADD
         //                                                # GT_XCHG storeDataReg === dataReg
-        //     stxr exResult, storeDataReg, [addrReg]
+        //     st[l]xr exResult, storeDataReg, [addrReg]
         //     cbnz exResult, retry
-        //     dmb ish
+        //     dmb ish                                    # Only for seq-cst
 
         BasicBlock* labelRetry = genCreateTempLabel();
         genDefineTempLabel(labelRetry);
 
-        instruction insLd = INS_ldaxr;
-        instruction insSt = INS_stlxr;
+        instruction insLd = isAcquire ? INS_ldaxr : INS_ldxr;
+        instruction insSt = isRelease ? INS_stlxr : INS_stxr;
         if (varTypeIsByte(treeNode->TypeGet()))
         {
-            insLd = INS_ldaxrb;
-            insSt = INS_stlxrb;
+            insLd = isAcquire ? INS_ldaxrb : INS_ldxrb;
+            insSt = isRelease ? INS_stlxrb : INS_stxrb;
         }
         else if (varTypeIsShort(treeNode->TypeGet()))
         {
-            insLd = INS_ldaxrh;
-            insSt = INS_stlxrh;
+            insLd = isAcquire ? INS_ldaxrh : INS_ldxrh;
+            insSt = isRelease ? INS_stlxrh : INS_stxrh;
         }
 
-        // The following instruction includes a acquire half barrier
         GetEmitter()->emitIns_R_R(insLd, dataSize, loadReg, addrReg);
 
         switch (treeNode->OperGet())
@@ -3370,12 +3378,14 @@ void CodeGen::genLockedInstructions(GenTreeOp* treeNode)
                 unreached();
         }
 
-        // The following instruction includes a release half barrier
         GetEmitter()->emitIns_R_R_R(insSt, dataSize, exResultReg, storeDataReg, addrReg);
 
         GetEmitter()->emitIns_J_R(INS_cbnz, EA_4BYTE, labelRetry, exResultReg);
 
-        instGen_MemoryBarrier();
+        if (isAcquire && isRelease)
+        {
+            instGen_MemoryBarrier();
+        }
 
         gcInfo.gcMarkRegSetNpt(addr->gtGetRegMask());
     }
@@ -3415,25 +3425,31 @@ void CodeGen::genCodeForCmpXchg(GenTreeCmpXchg* treeNode)
     genConsumeRegs(data);
     genConsumeRegs(comparand);
 
-    emitAttr dataSize = emitActualTypeSize(data);
+    emitAttr   dataSize  = emitActualTypeSize(data);
+    const bool isAcquire = treeNode->IsAtomicAcquire();
+    const bool isRelease = treeNode->IsAtomicRelease();
 
     if (m_compiler->compOpportunisticallyDependsOn(InstructionSet_Atomics))
     {
-        // casal use the comparand as the target reg
+        // cas* uses the comparand as the target reg
         GetEmitter()->emitIns_Mov(INS_mov, dataSize, targetReg, comparandReg, /* canSkip */ true);
 
         // Catch case we destroyed data or address before use
         noway_assert((addrReg != targetReg) || (targetReg == comparandReg));
         noway_assert((dataReg != targetReg) || (targetReg == comparandReg));
 
-        instruction ins = INS_casal;
+        instruction ins;
         if (varTypeIsByte(treeNode->TypeGet()))
         {
-            ins = INS_casalb;
+            ins = isAcquire ? (isRelease ? INS_casalb : INS_casab) : (isRelease ? INS_caslb : INS_casb);
         }
         else if (varTypeIsShort(treeNode->TypeGet()))
         {
-            ins = INS_casalh;
+            ins = isAcquire ? (isRelease ? INS_casalh : INS_casah) : (isRelease ? INS_caslh : INS_cash);
+        }
+        else
+        {
+            ins = isAcquire ? (isRelease ? INS_casal : INS_casa) : (isRelease ? INS_casl : INS_cas);
         }
         GetEmitter()->emitIns_R_R_R(ins, dataSize, targetReg, dataReg, addrReg);
     }
@@ -3471,32 +3487,31 @@ void CodeGen::genCodeForCmpXchg(GenTreeCmpXchg* treeNode)
 
         // Emit code like this:
         //   retry:
-        //     ldxr targetReg, [addrReg]
+        //     ld[a]xr targetReg, [addrReg]
         //     cmp targetReg, comparandReg
         //     bne compareFail
-        //     stxr exResult, dataReg, [addrReg]
+        //     st[l]xr exResult, dataReg, [addrReg]
         //     cbnz exResult, retry
         //   compareFail:
-        //     dmb ish
+        //     dmb ish                           # Only for seq-cst
 
         BasicBlock* labelRetry       = genCreateTempLabel();
         BasicBlock* labelCompareFail = genCreateTempLabel();
         genDefineTempLabel(labelRetry);
 
-        instruction insLd = INS_ldaxr;
-        instruction insSt = INS_stlxr;
+        instruction insLd = isAcquire ? INS_ldaxr : INS_ldxr;
+        instruction insSt = isRelease ? INS_stlxr : INS_stxr;
         if (varTypeIsByte(treeNode->TypeGet()))
         {
-            insLd = INS_ldaxrb;
-            insSt = INS_stlxrb;
+            insLd = isAcquire ? INS_ldaxrb : INS_ldxrb;
+            insSt = isRelease ? INS_stlxrb : INS_stxrb;
         }
         else if (varTypeIsShort(treeNode->TypeGet()))
         {
-            insLd = INS_ldaxrh;
-            insSt = INS_stlxrh;
+            insLd = isAcquire ? INS_ldaxrh : INS_ldxrh;
+            insSt = isRelease ? INS_stlxrh : INS_stxrh;
         }
 
-        // The following instruction includes a acquire half barrier
         GetEmitter()->emitIns_R_R(insLd, dataSize, targetReg, addrReg);
 
         if (comparand->isContainedIntOrIImmed())
@@ -3518,14 +3533,16 @@ void CodeGen::genCodeForCmpXchg(GenTreeCmpXchg* treeNode)
             GetEmitter()->emitIns_J(INS_bne, labelCompareFail);
         }
 
-        // The following instruction includes a release half barrier
         GetEmitter()->emitIns_R_R_R(insSt, dataSize, exResultReg, dataReg, addrReg);
 
         GetEmitter()->emitIns_J_R(INS_cbnz, EA_4BYTE, labelRetry, exResultReg);
 
         genDefineTempLabel(labelCompareFail);
 
-        instGen_MemoryBarrier();
+        if (isAcquire && isRelease)
+        {
+            instGen_MemoryBarrier();
+        }
 
         gcInfo.gcMarkRegSetNpt(addr->gtGetRegMask());
     }

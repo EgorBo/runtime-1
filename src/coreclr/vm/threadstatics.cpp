@@ -1037,11 +1037,12 @@ static bool IsValidTLSResolver()
     // and verify if that is as expected.
     uint32_t* resolverAddress = reinterpret_cast<uint32_t*>(GetTLSResolverAddress());
     int ip = 0;
-    if ((resolverAddress[ip] == 0xd503201f) || (resolverAddress[ip] == 0xd503241f))
+    if ((resolverAddress[ip] == 0xd503201f) || // nop
+        (resolverAddress[ip] == 0xd503241f) || // bti (hint 32)
+        (resolverAddress[ip] == 0xd503245f) || // bti c (hint 34)
+        (resolverAddress[ip] == 0xd50324df))   // bti jc (hint 38)
     {
-        // nop might not be present in older resolver, so skip it.
-
-        // nop or hint 32
+        // Skip optional nop or BTI landing pad at resolver entry.
         ip++;
     }
 

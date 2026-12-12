@@ -861,6 +861,9 @@ namespace System.Threading
             private static State CompareExchange(Lock lockObj, State toState, State fromState) =>
                 new State(Interlocked.CompareExchange(ref lockObj._state, toState._state, fromState._state));
 
+            private static State CompareExchangeAcquire(Lock lockObj, State toState, State fromState) =>
+                new State(Interlocked.CompareExchangeAcquire(ref lockObj._state, toState._state, fromState._state));
+
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
             public static bool TryLock(Lock lockObj)
             {
@@ -889,7 +892,7 @@ namespace System.Threading
                 State newState = state;
                 newState.SetIsLocked();
 
-                return CompareExchange(lockObj, newState, state) == state;
+                return CompareExchangeAcquire(lockObj, newState, state) == state;
             }
 
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -897,7 +900,7 @@ namespace System.Threading
             {
                 Debug.Assert(IsLockedMask == 1);
 
-                var state = new State(Interlocked.Decrement(ref lockObj._state));
+                var state = new State(Interlocked.DecrementRelease(ref lockObj._state));
                 Debug.Assert(!state.IsLocked);
                 return state;
             }

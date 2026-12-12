@@ -2779,6 +2779,11 @@ AGAIN:
         return false;
     }
 
+    if (op1->OperIsAtomicOp() && ((op1->gtFlags & GTF_ATOMIC_ORDER_MASK) != (op2->gtFlags & GTF_ATOMIC_ORDER_MASK)))
+    {
+        return false;
+    }
+
     /* Figure out what kind of nodes we're comparing */
 
     kind = op1->OperKind();
@@ -10911,18 +10916,21 @@ GenTree* Compiler::gtNewStoreValueNode(
 // gtNewAtomicNode: Create a new atomic operation node.
 //
 // Arguments:
-//    oper      - The atomic oper
-//    type      - Type to store/load
-//    addr      - Destination ("location") address
-//    value     - Value
-//    comparand - Comparand value for a CMPXCHG
+//    oper       - The atomic oper
+//    type       - Type to store/load
+//    addr       - Destination ("location") address
+//    value      - Value
+//    comparand  - Comparand value for a CMPXCHG
+//    orderFlags - Atomic memory ordering flags (GTF_ATOMIC_*)
 //
 // Return Value:
 //    The created node.
 //
-GenTree* Compiler::gtNewAtomicNode(genTreeOps oper, var_types type, GenTree* addr, GenTree* value, GenTree* comparand)
+GenTree* Compiler::gtNewAtomicNode(
+    genTreeOps oper, var_types type, GenTree* addr, GenTree* value, GenTree* comparand, GenTreeFlags orderFlags)
 {
     assert(GenTree::OperIsAtomicOp(oper) && ((oper == GT_CMPXCHG) == (comparand != nullptr)));
+    assert((orderFlags & ~GTF_ATOMIC_ORDER_MASK) == GTF_EMPTY);
     GenTreeIndir* node;
     if (comparand != nullptr)
     {
@@ -10936,6 +10944,7 @@ GenTree* Compiler::gtNewAtomicNode(genTreeOps oper, var_types type, GenTree* add
 
     node->AddAllEffectsFlags(GTF_ASG); // All atomics are opaque global stores.
     gtInitializeIndirNode(node, GTF_EMPTY);
+    node->gtFlags |= orderFlags;
 
     return node;
 }

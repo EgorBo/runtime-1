@@ -497,6 +497,12 @@ enum GenTreeFlags : unsigned
 
     GTF_IND_FLAGS = GTF_IND_COPYABLE_FLAGS | GTF_IND_NONNULL | GTF_IND_TGT_NOT_HEAP | GTF_IND_TGT_HEAP | GTF_IND_INVARIANT | GTF_IND_ALLOW_NON_ATOMIC,
 
+    // Memory ordering flags for OperIsAtomicOp() nodes.
+    GTF_ATOMIC_ACQUIRE          = 0x00040000, // OperIsAtomicOp() -- acquire semantics
+    GTF_ATOMIC_RELEASE          = 0x00080000, // OperIsAtomicOp() -- release semantics
+    GTF_ATOMIC_SEQ_CST          = GTF_ATOMIC_ACQUIRE | GTF_ATOMIC_RELEASE,
+    GTF_ATOMIC_ORDER_MASK       = GTF_ATOMIC_ACQUIRE | GTF_ATOMIC_RELEASE,
+
     GTF_ADDRMODE_NO_CSE         = 0x80000000, // GT_ADD/GT_MUL/GT_LSH/GT_CAST -- Do not CSE this node only, forms complex
                                               //                                 addressing mode
 
@@ -8169,6 +8175,18 @@ struct GenTreeIndir : public GenTreeOp
         bool isInvariant = (gtFlags & GTF_IND_INVARIANT) != 0;
         assert(!isInvariant || OperIs(GT_IND, GT_BLK));
         return isInvariant;
+    }
+
+    bool IsAtomicAcquire() const
+    {
+        assert(OperIsAtomicOp());
+        return (gtFlags & GTF_ATOMIC_ACQUIRE) != 0;
+    }
+
+    bool IsAtomicRelease() const
+    {
+        assert(OperIsAtomicOp());
+        return (gtFlags & GTF_ATOMIC_RELEASE) != 0;
     }
 
 #if DEBUGGABLE_GENTREE

@@ -49,6 +49,14 @@ namespace System.Threading
         [CLSCompliant(false)]
         public static ulong Decrement(ref ulong location) =>
             (ulong)Add(ref Unsafe.As<ulong, long>(ref location), -1);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static int DecrementRelease(ref int location) =>
+            AddRelease(ref location, -1);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static uint DecrementRelease(ref uint location) =>
+            (uint)AddRelease(ref Unsafe.As<uint, int>(ref location), -1);
         #endregion
 
         #region Exchange
@@ -405,6 +413,15 @@ namespace System.Threading
         public static uint CompareExchange(ref uint location1, uint value, uint comparand) =>
             (uint)CompareExchange(ref Unsafe.As<uint, int>(ref location1), (int)value, (int)comparand);
 
+        [Intrinsic]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static int CompareExchangeAcquire(ref int location1, int value, int comparand) =>
+            CompareExchange(ref location1, value, comparand);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static uint CompareExchangeAcquire(ref uint location1, uint value, uint comparand) =>
+            (uint)CompareExchangeAcquire(ref Unsafe.As<uint, int>(ref location1), (int)value, (int)comparand);
+
         /// <summary>Compares two 64-bit unsigned integers for equality and, if they are equal, replaces the first value.</summary>
         /// <param name="location1">The destination, whose value is compared with <paramref name="comparand"/> and possibly replaced.</param>
         /// <param name="value">The value that replaces the destination value if the comparison results in equality.</param>
@@ -558,6 +575,23 @@ namespace System.Threading
         [CLSCompliant(false)]
         public static ulong Add(ref ulong location1, ulong value) =>
             (ulong)Add(ref Unsafe.As<ulong, long>(ref location1), (long)value);
+
+        [Intrinsic]
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static int ExchangeAddRelease(ref int location1, int value) =>
+#if MONO
+            Add(ref location1, value) - value;
+#else
+            ExchangeAdd(ref location1, value);
+#endif
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static int AddRelease(ref int location1, int value) =>
+            ExchangeAddRelease(ref location1, value) + value;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static uint AddRelease(ref uint location1, uint value) =>
+            (uint)AddRelease(ref Unsafe.As<uint, int>(ref location1), (int)value);
         #endregion
 
         #region Read
