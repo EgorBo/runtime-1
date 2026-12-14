@@ -55,13 +55,19 @@ class KnownBitsAnalysis
     static unsigned GetWidth(var_types type);
 
     KnownBits Compute(ValueNum vn, unsigned width, ASSERT_VALARG_TP assertions, Bounds* pBounds = nullptr);
+    KnownBits Compute(GenTree* tree, ASSERT_VALARG_TP assertions);
     KnownBits ComputeForPhi(ValueNum vn, unsigned width);
     KnownBits ComputeForFunc(const VNFuncApp& funcApp, unsigned width, ASSERT_VALARG_TP assertions, Bounds* pBounds);
     void MergeAssertions(ValueNum vn, unsigned width, ASSERT_VALARG_TP assertions, KnownBits* pKnown, Bounds* pBounds);
     bool ComputeBounds(GenTree* tree, ASSERT_VALARG_TP assertions, Bounds* pBounds);
 
+    static bool SimplifyDemanded(
+        Compiler* comp, GenTree** pUse, const APInt* pDemanded, ASSERT_VALARG_TP assertions, bool isRoot, unsigned d);
+
 public:
     KnownBitsAnalysis(Compiler* comp, int phiDepth = 0);
+
+    static bool SimplifyDemandedBits(Compiler* comp, Statement* stmt, ASSERT_VALARG_TP assertions);
 
     RelopEvaluationResult EvalRelop(GenTreeOp* relop, ASSERT_VALARG_TP assertions);
     bool                  IsInRange(GenTree* tree, int64_t lo, int64_t hi, ASSERT_VALARG_TP assertions);

@@ -975,6 +975,7 @@ void Compiler::optAssertionInit(bool isLocalProp)
 {
     assert(NO_ASSERTION_INDEX == 0);
     optKnownBitsPhiCache            = nullptr;
+    bbJtrueAssertionOut             = nullptr;
     const unsigned maxTrackedLocals = (unsigned)JitConfig.JitMaxLocalsToTrack();
 
     // We initialize differently for local prop / global prop
@@ -7003,6 +7004,11 @@ Statement* Compiler::optVNAssertionPropCurStmt(BasicBlock* block, Statement* stm
     VNAssertionPropVisitor visitor(this, block, stmt);
     visitor.WalkTree(stmt->GetRootNodePointer(), nullptr);
 
+    if (!stmt->IsPhiDefnStmt() && KnownBitsAnalysis::SimplifyDemandedBits(this, stmt, BitVecOps::UninitVal()))
+    {
+        optAssertionPropagatedCurrentStmt = true;
+    }
+
     optAssertionPropUpdateNonFaultingStmt(block, stmt);
 
     if (optAssertionPropagatedCurrentStmt)
@@ -7158,6 +7164,9 @@ PhaseStatus Compiler::optAssertionPropMain()
 
     ASSERT_TP assertions = BitVecOps::MakeEmpty(apTraits);
 
+    // Clear any pre-assertion PHI cache entries before propagating with edge assertions.
+    optKnownBitsPhiCache = nullptr;
+
     // Perform assertion propagation (and constant folding)
     for (BasicBlock* const block : Blocks())
     {
@@ -7194,6 +7203,7 @@ PhaseStatus Compiler::optAssertionPropMain()
             optAssertionPropagatedCurrentStmt = false; // set to true if a assertion propagation took place
                                                        // and thus we must morph, set order, re-link
             optAssertionPropNonFaultingCurrentStmt = false;
+            ASSERT_TP stmtAssertions               = BitVecOps::MakeCopy(apTraits, assertions);
             for (GenTree* tree = stmt->GetTreeList(); tree != nullptr; tree = tree->gtNext)
             {
                 optDumpAssertionIndices("Propagating ", assertions, " ");
@@ -7215,6 +7225,11 @@ PhaseStatus Compiler::optAssertionPropMain()
                     AssertionInfo info = tree->GetAssertionInfo();
                     BitVecOps::AddElemD(apTraits, assertions, info.GetAssertionIndex() - 1);
                 }
+            }
+
+            if (!fgRemoveRestOfBlock && KnownBitsAnalysis::SimplifyDemandedBits(this, stmt, stmtAssertions))
+            {
+                optAssertionPropagatedCurrentStmt = true;
             }
 
             if (optAssertionPropNonFaultingCurrentStmt)

@@ -917,3 +917,281 @@ void KnownBitsAnalysis::MergeAssertions(
         *pKnown = pKnown->unionWith(KnownBitsRange::toKnownBits(pBounds->UMin, pBounds->UMax));
     }
 }
+
+//------------------------------------------------------------------------
+// Compute: Compute the known bits of the physical value produced by "tree".
+//
+KnownBits KnownBitsAnalysis::Compute(GenTree* tree, ASSERT_VALARG_TP assertions)
+{
+    const unsigned width = GetWidth(tree->TypeGet());
+    if (tree->IsIntegralConst() && !tree->IsIconHandle())
+    {
+        return KnownBits::makeConstant(APInt(width, static_cast<uint64_t>(tree->AsIntConCommon()->IntegralValue())));
+    }
+
+    const ValueNum  vn    = m_compiler->optConservativeNormalVN(tree);
+    KnownBits       known = Compute(vn, width, assertions);
+    const var_types smallTyp =
+        (tree->OperIs(GT_LCL_VAR) && m_compiler->lvaGetDesc(tree->AsLclVar())->lvNormalizeOnLoad())
+            ? m_compiler->lvaGetDesc(tree->AsLclVar())->TypeGet()
+            : ((tree->OperIs(GT_CALL) && tree->AsCall()->IsUnmanaged()) ? tree->TypeGet() : TYP_UNDEF);
+    if ((smallTyp != TYP_UNDEF) && varTypeIsSmall(smallTyp))
+    {
+        // Upper register bits are undefined prior to the normalizing cast.
+        const APInt valid = APInt::getLowBitsSet(width, genTypeSize(smallTyp) * BITS_PER_BYTE);
+        known             = KnownBits(known.Zero & valid, known.One & valid);
+    }
+    else if ((vn == ValueNumStore::NoVN) && tree->OperIs(GT_RSZ) && tree->gtGetOp2()->IsIntegralConst() &&
+             !tree->gtGetOp2()->IsIconHandle())
+    {
+        const uint64_t shiftAmt = static_cast<uint64_t>(tree->gtGetOp2()->AsIntConCommon()->IntegralValue());
+        if (shiftAmt < width)
+        {
+            known.Zero.setHighBits(static_cast<unsigned>(shiftAmt));
+        }
+    }
+    return known;
+}
+
+//------------------------------------------------------------------------
+// SimplifyDemanded: Simplify "*pUse" given its demanded bit mask (or nullptr at statement/non-int nodes).
+//
+bool KnownBitsAnalysis::SimplifyDemanded(
+    Compiler* comp, GenTree** pUse, const APInt* pDemanded, ASSERT_VALARG_TP assertions, bool isRoot, unsigned d)
+{
+    GenTree* const tree = *pUse;
+    if ((tree == nullptr) || (d >= 16))
+    {
+        return false;
+    }
+
+    auto recurse = [&](GenTree** use, const APInt* mask, bool root = false) {
+        return SimplifyDemanded(comp, use, mask, assertions, root, d + 1);
+    };
+    auto finish = [&](bool modified) {
+        if (modified && (pDemanded != nullptr) && !pDemanded->isAllOnes() && (*pUse == tree))
+        {
+            tree->gtVNPair = ValueNumPair();
+        }
+        return modified;
+    };
+
+    if (tree->OperIs(GT_COMMA))
+    {
+        return finish(recurse(&tree->AsOp()->gtOp1, nullptr, /* root */ true) |
+                      recurse(&tree->AsOp()->gtOp2, pDemanded, isRoot));
+    }
+
+    if (tree->OperIs(GT_STOREIND))
+    {
+        GenTree**      pData = &tree->AsStoreInd()->Data();
+        const unsigned dataW = varTypeIsIntegral((*pData)->TypeGet()) ? GetWidth((*pData)->TypeGet()) : 0;
+        const APInt    mask  = (dataW != 0)
+                                   ? APInt::getLowBitsSet(dataW, min(dataW, genTypeSize(tree->TypeGet()) * BITS_PER_BYTE))
+                                   : APInt(1, 1);
+        return recurse(&tree->AsStoreInd()->Addr(), nullptr) | recurse(pData, (dataW != 0) ? &mask : nullptr);
+    }
+
+    const unsigned width = GetWidth(tree->TypeGet());
+    APInt          allOnesMask(1, 1);
+    if ((pDemanded == nullptr) && !isRoot && (width != 0) && varTypeIsIntegral(tree->TypeGet()) &&
+        !tree->OperIsAtomicOp())
+    {
+        allOnesMask = APInt::getAllOnes(width);
+        pDemanded   = &allOnesMask;
+    }
+
+    if ((pDemanded != nullptr) && !tree->IsIntegralConst() && !pDemanded->isZero())
+    {
+        const APInt& demandedMask   = *pDemanded;
+        auto         isSameWidthInt = [width](GenTree* op) {
+            return varTypeIsIntegral(op->TypeGet()) && (GetWidth(op->TypeGet()) == width);
+        };
+        auto replaceWith = [&](GenTree* keepOp, GenTree* dropOp) {
+            if (tree->gtOverflowEx() || !isSameWidthInt(keepOp) ||
+                ((dropOp != nullptr) && comp->gtTreeHasSideEffects(dropOp, GTF_ALL_EFFECT)))
+            {
+                return false;
+            }
+            *pUse = keepOp;
+            return true;
+        };
+
+        switch (tree->OperGet())
+        {
+            case GT_AND:
+            case GT_OR:
+            case GT_XOR:
+            {
+                GenTreeOp* const op = tree->AsOp();
+                if (!isSameWidthInt(op->gtOp1) || !isSameWidthInt(op->gtOp2))
+                {
+                    break;
+                }
+                if (recurse(&op->gtOp2, &demandedMask))
+                {
+                    return finish(true);
+                }
+
+                const KnownBits rhsKnown = KnownBitsAnalysis(comp).Compute(op->gtOp2, assertions);
+                const APInt     lhsMask  = tree->OperIs(GT_AND)
+                                               ? (demandedMask & ~rhsKnown.Zero)
+                                               : (tree->OperIs(GT_OR) ? (demandedMask & ~rhsKnown.One) : demandedMask);
+                if (recurse(&op->gtOp1, &lhsMask))
+                {
+                    return finish(true);
+                }
+
+                const KnownBits lhsKnown = KnownBitsAnalysis(comp).Compute(op->gtOp1, assertions);
+                const APInt     keep1    = tree->OperIs(GT_AND)
+                                               ? (lhsKnown.Zero | rhsKnown.One)
+                                               : (tree->OperIs(GT_OR) ? (lhsKnown.One | rhsKnown.Zero) : rhsKnown.Zero);
+                const APInt     keep2    = tree->OperIs(GT_AND)
+                                               ? (rhsKnown.Zero | lhsKnown.One)
+                                               : (tree->OperIs(GT_OR) ? (rhsKnown.One | lhsKnown.Zero) : lhsKnown.Zero);
+                return finish((demandedMask.isSubsetOf(keep1) && replaceWith(op->gtOp1, op->gtOp2)) ||
+                              (demandedMask.isSubsetOf(keep2) && replaceWith(op->gtOp2, op->gtOp1)));
+            }
+
+            case GT_ADD:
+            case GT_SUB:
+            case GT_MUL:
+            case GT_NEG:
+            {
+                GenTreeOp* const op = tree->AsOp();
+                if (tree->gtOverflowEx() || ((tree->gtFlags & GTF_MUL_64RSLT) != 0) || !isSameWidthInt(op->gtOp1) ||
+                    (!tree->OperIs(GT_NEG) && !isSameWidthInt(op->gtOp2)))
+                {
+                    break;
+                }
+                const APInt opMask = APInt::getLowBitsSet(width, width - demandedMask.countl_zero());
+                return finish((!tree->OperIs(GT_NEG) && recurse(&op->gtOp2, &opMask)) || recurse(&op->gtOp1, &opMask));
+            }
+
+            case GT_LSH:
+            case GT_RSZ:
+            case GT_RSH:
+            {
+                GenTreeOp* const op       = tree->AsOp();
+                const unsigned   amtWidth = GetWidth(op->gtOp2->TypeGet());
+                if (!isSameWidthInt(op->gtOp1) || (amtWidth == 0) || !varTypeIsIntegral(op->gtOp2->TypeGet()))
+                {
+                    break;
+                }
+                const APInt amtMask(amtWidth, TARGET_MASKS_SHIFTS ? (width - 1) : UINT64_MAX);
+                if (recurse(&op->gtOp2, &amtMask))
+                {
+                    return finish(true);
+                }
+
+                KnownBits amtKnown = KnownBitsAnalysis(comp).Compute(op->gtOp2, assertions);
+#if TARGET_MASKS_SHIFTS
+                amtKnown = amtKnown.trunc(32) & KnownBits::makeConstant(APInt(32, width - 1));
+#endif
+                if (!amtKnown.isConstant() || (amtKnown.getConstant().getZExtValue() >= width))
+                {
+                    return false;
+                }
+
+                const unsigned shiftAmt = static_cast<unsigned>(amtKnown.getConstant().getZExtValue());
+                APInt          inMask = tree->OperIs(GT_LSH) ? demandedMask.lshr(shiftAmt) : (demandedMask << shiftAmt);
+                const bool     sextUsed = tree->OperIs(GT_RSH) && (demandedMask.countl_zero() < shiftAmt);
+                if (sextUsed)
+                {
+                    inMask.setSignBit();
+                }
+                if (recurse(&op->gtOp1, &inMask))
+                {
+                    return finish(true);
+                }
+
+                const bool nonNeg =
+                    tree->OperIs(GT_RSH) && KnownBitsAnalysis(comp).Compute(op->gtOp1, assertions).isNonNegative();
+                if (tree->OperIs(GT_RSH) && (nonNeg || !sextUsed))
+                {
+                    op->SetOper(GT_RSZ,
+                                (demandedMask.isAllOnes() || nonNeg) ? GenTree::PRESERVE_VN : GenTree::CLEAR_VN);
+                    return finish(true);
+                }
+                return false;
+            }
+
+            case GT_CAST:
+            {
+                GenTreeCast* const cast       = tree->AsCast();
+                GenTree*           srcOp      = cast->CastOp();
+                const var_types    castToType = cast->CastToType();
+                const unsigned     srcWidth   = GetWidth(srcOp->TypeGet());
+                if (cast->gtOverflow() || !varTypeIsIntegral(castToType) || !varTypeIsIntegral(srcOp->TypeGet()) ||
+                    (srcWidth == 0))
+                {
+                    break;
+                }
+
+                const unsigned castBits = genTypeSize(castToType) * BITS_PER_BYTE;
+                const unsigned inBits   = min(castBits, srcWidth);
+                APInt          inMask   = demandedMask.trunc(inBits).zextOrTrunc(srcWidth);
+                const bool isSigned = (castBits <= srcWidth) ? (!varTypeIsUnsigned(castToType) && (castBits < width))
+                                                             : !cast->IsUnsigned();
+                if (isSigned && !demandedMask.lshr(inBits).isZero())
+                {
+                    inMask.setBit(inBits - 1);
+                }
+                if (recurse(&cast->CastOp(), &inMask))
+                {
+                    return finish(true);
+                }
+                srcOp = cast->CastOp();
+
+                if ((srcWidth == 32) && (width == 64) && !cast->IsUnsigned())
+                {
+                    const bool nonNeg = KnownBitsAnalysis(comp).Compute(srcOp, assertions).isNonNegative();
+                    if (nonNeg || demandedMask.lshr(32).isZero())
+                    {
+                        cast->SetUnsigned();
+                        return nonNeg ? true : finish(true);
+                    }
+                }
+
+                // Drop a small-type cast when upper bits are undemanded or already normalized.
+                if ((srcWidth == width) && (castBits < width) && !srcOp->OperIs(GT_BSWAP16))
+                {
+                    bool canDrop = demandedMask.lshr(castBits).isZero();
+                    if (!canDrop && srcOp->OperIs(GT_LCL_VAR, GT_RSZ, GT_LSH, GT_INTRINSIC))
+                    {
+                        const KnownBits srcKnown = KnownBitsAnalysis(comp).Compute(srcOp, assertions);
+                        const APInt     lowBits =
+                            APInt::getLowBitsSet(width, varTypeIsUnsigned(castToType) ? castBits : (castBits - 1));
+                        canDrop = demandedMask.isSubsetOf(lowBits | srcKnown.Zero) ||
+                                  (!varTypeIsUnsigned(castToType) && demandedMask.isSubsetOf(lowBits | srcKnown.One));
+                    }
+                    return finish(canDrop && replaceWith(srcOp, nullptr));
+                }
+                return false;
+            }
+
+            default:
+                break;
+        }
+    }
+
+    bool modified = false;
+    if (!tree->IsIntegralConst())
+    {
+        tree->VisitOperandUses([&](GenTree** use) -> GenTree::VisitResult {
+            modified |= recurse(use, nullptr);
+            return GenTree::VisitResult::Continue;
+        });
+    }
+    return finish(modified);
+}
+
+bool KnownBitsAnalysis::SimplifyDemandedBits(Compiler* comp, Statement* stmt, ASSERT_VALARG_TP assertions)
+{
+    unsigned iter = 0;
+    while ((iter < 4) && SimplifyDemanded(comp, stmt->GetRootNodePointer(), nullptr, assertions, /* isRoot */ true, 0))
+    {
+        iter++;
+    }
+    return iter > 0;
+}
