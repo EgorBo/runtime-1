@@ -67,7 +67,11 @@ namespace System.Net.WebSockets
 #pragma warning disable CA1810 // explicit static cctor
         static WebSocketProtocolComponent()
         {
-            s_webSocketDllHandle = Interop.Kernel32.LoadLibraryEx(Interop.Libraries.WebSocket, IntPtr.Zero, 0);
+            // SAFETY: To be audited
+            unsafe
+            {
+                s_webSocketDllHandle = Interop.Kernel32.LoadLibraryEx(Interop.Libraries.WebSocket, IntPtr.Zero, 0);
+            }
 
             if (s_webSocketDllHandle == IntPtr.Zero)
                 return;
@@ -126,7 +130,7 @@ namespace System.Net.WebSockets
             }
         }
 
-        internal static unsafe string GetSupportedVersion()
+        internal static string GetSupportedVersion()
         {
             if (!IsSupported)
             {
@@ -136,7 +140,12 @@ namespace System.Net.WebSockets
             SafeWebSocketHandle? webSocketHandle = null;
             try
             {
-                int errorCode = Interop.WebSocket.WebSocketCreateClientHandle(null!, 0, out webSocketHandle);
+                int errorCode;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    errorCode = Interop.WebSocket.WebSocketCreateClientHandle(null!, 0, out webSocketHandle);
+                }
                 ThrowOnError(errorCode);
 
                 if (webSocketHandle == null ||
@@ -145,21 +154,32 @@ namespace System.Net.WebSockets
                     HttpWebSocket.ThrowPlatformNotSupportedException_WSPC();
                 }
 
-                errorCode = Interop.WebSocket.WebSocketBeginClientHandshake(webSocketHandle!,
-                    IntPtr.Zero,
-                    0,
-                    IntPtr.Zero,
-                    0,
-                    s_initialClientRequestHeaders,
-                    (uint)s_initialClientRequestHeaders.Length,
-                    out Interop.WebSocket.WEB_SOCKET_HTTP_HEADER* additionalHeadersPtr,
-                    out uint additionalHeaderCount);
+                Interop.WebSocket.WEB_SOCKET_HTTP_HEADER* additionalHeadersPtr;
+                uint additionalHeaderCount;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    errorCode = Interop.WebSocket.WebSocketBeginClientHandshake(webSocketHandle!,
+                        IntPtr.Zero,
+                        0,
+                        IntPtr.Zero,
+                        0,
+                        s_initialClientRequestHeaders,
+                        (uint)s_initialClientRequestHeaders.Length,
+                        out additionalHeadersPtr,
+                        out additionalHeaderCount);
+                }
                 ThrowOnError(errorCode);
 
                 string? version = null;
                 for (uint i = 0; i < additionalHeaderCount; i++)
                 {
-                    Interop.WebSocket.HttpHeader header = MarshalAndVerifyHttpHeader(additionalHeadersPtr + i);
+                    Interop.WebSocket.HttpHeader header;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        header = MarshalAndVerifyHttpHeader(additionalHeadersPtr + i);
+                    }
 
                     if (string.Equals(header.Name,
                             HttpKnownHeaderNames.SecWebSocketVersion,
@@ -194,7 +214,12 @@ namespace System.Net.WebSockets
             SafeWebSocketHandle? webSocketHandle = null;
             try
             {
-                int errorCode = Interop.WebSocket.WebSocketCreateServerHandle(properties!, (uint)propertyCount, out webSocketHandle);
+                int errorCode;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    errorCode = Interop.WebSocket.WebSocketCreateServerHandle(properties!, (uint)propertyCount, out webSocketHandle);
+                }
                 ThrowOnError(errorCode);
                 if (webSocketHandle.IsInvalid)
                 {
@@ -210,17 +235,21 @@ namespace System.Net.WebSockets
                 // just fake an HTTP handshake for the WSPC calling
                 // WebSocketBeginServerHandshake and WebSocketEndServerHandshake
                 // with statically defined dummy headers.
-                errorCode = Interop.WebSocket.WebSocketBeginServerHandshake(webSocketHandle,
-                    IntPtr.Zero,
-                    IntPtr.Zero,
-                    0,
-                    s_serverFakeRequestHeaders!,
-                    (uint)s_serverFakeRequestHeaders!.Length,
-                    out _,
-                    out _);
-                ThrowOnError(errorCode);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    errorCode = Interop.WebSocket.WebSocketBeginServerHandshake(webSocketHandle,
+                        IntPtr.Zero,
+                        IntPtr.Zero,
+                        0,
+                        s_serverFakeRequestHeaders!,
+                        (uint)s_serverFakeRequestHeaders!.Length,
+                        out _,
+                        out _);
+                    ThrowOnError(errorCode);
 
-                errorCode = Interop.WebSocket.WebSocketEndServerHandshake(webSocketHandle);
+                    errorCode = Interop.WebSocket.WebSocketEndServerHandshake(webSocketHandle);
+                }
                 ThrowOnError(errorCode);
             }
             catch
@@ -237,7 +266,11 @@ namespace System.Net.WebSockets
             Debug.Assert(webSocketHandle != null && !webSocketHandle.IsInvalid,
                 "'webSocketHandle' MUST NOT be NULL or INVALID.");
 
-            Interop.WebSocket.WebSocketAbortHandle(webSocketHandle);
+            // SAFETY: To be audited
+            unsafe
+            {
+                Interop.WebSocket.WebSocketAbortHandle(webSocketHandle);
+            }
 
             DrainActionQueue(webSocketHandle, ActionQueue.Send);
             DrainActionQueue(webSocketHandle, ActionQueue.Receive);
@@ -246,7 +279,11 @@ namespace System.Net.WebSockets
         internal static void WebSocketDeleteHandle(IntPtr webSocketPtr)
         {
             Debug.Assert(webSocketPtr != IntPtr.Zero, "'webSocketPtr' MUST NOT be IntPtr.Zero.");
-            Interop.WebSocket.WebSocketDeleteHandle(webSocketPtr);
+            // SAFETY: To be audited
+            unsafe
+            {
+                Interop.WebSocket.WebSocketDeleteHandle(webSocketPtr);
+            }
         }
 
         internal static void WebSocketSend(WebSocketBase webSocket,
@@ -263,7 +300,11 @@ namespace System.Net.WebSockets
             int errorCode;
             try
             {
-                errorCode = Interop.WebSocket.WebSocketSend_Raw(webSocket.SessionHandle, bufferType, ref buffer, IntPtr.Zero);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    errorCode = Interop.WebSocket.WebSocketSend_Raw(webSocket.SessionHandle, bufferType, ref buffer, IntPtr.Zero);
+                }
             }
             catch (ObjectDisposedException innerException)
             {
@@ -286,7 +327,11 @@ namespace System.Net.WebSockets
             int errorCode;
             try
             {
-                errorCode = Interop.WebSocket.WebSocketSendWithoutBody_Raw(webSocket.SessionHandle, bufferType, IntPtr.Zero, IntPtr.Zero);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    errorCode = Interop.WebSocket.WebSocketSendWithoutBody_Raw(webSocket.SessionHandle, bufferType, IntPtr.Zero, IntPtr.Zero);
+                }
             }
             catch (ObjectDisposedException innerException)
             {
@@ -308,7 +353,11 @@ namespace System.Net.WebSockets
             int errorCode;
             try
             {
-                errorCode = Interop.WebSocket.WebSocketReceive(webSocket.SessionHandle, IntPtr.Zero, IntPtr.Zero);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    errorCode = Interop.WebSocket.WebSocketReceive(webSocket.SessionHandle, IntPtr.Zero, IntPtr.Zero);
+                }
             }
             catch (ObjectDisposedException innerException)
             {
@@ -345,14 +394,18 @@ namespace System.Net.WebSockets
             int errorCode;
             try
             {
-                errorCode = Interop.WebSocket.WebSocketGetAction(webSocket.SessionHandle,
-                    actionQueue,
-                    dataBuffers!,
-                    ref dataBufferCount,
-                    out action,
-                    out bufferType,
-                    out dummy,
-                    out actionContext);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    errorCode = Interop.WebSocket.WebSocketGetAction(webSocket.SessionHandle,
+                        actionQueue,
+                        dataBuffers!,
+                        ref dataBufferCount,
+                        out action,
+                        out bufferType,
+                        out dummy,
+                        out actionContext);
+                }
             }
             catch (ObjectDisposedException innerException)
             {
@@ -385,7 +438,11 @@ namespace System.Net.WebSockets
 
             try
             {
-                Interop.WebSocket.WebSocketCompleteAction(webSocket.SessionHandle, actionContext, (uint)bytesTransferred);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    Interop.WebSocket.WebSocketCompleteAction(webSocket.SessionHandle, actionContext, (uint)bytesTransferred);
+                }
             }
             catch (ObjectDisposedException)
             {
@@ -404,14 +461,19 @@ namespace System.Net.WebSockets
             {
                 Interop.WebSocket.Buffer[] dataBuffers = new Interop.WebSocket.Buffer[1];
                 uint dataBufferCount = 1;
-                int errorCode = Interop.WebSocket.WebSocketGetAction(webSocketHandle,
-                    actionQueue,
-                    dataBuffers,
-                    ref dataBufferCount,
-                    out action,
-                    out _,
-                    out _,
-                    out actionContext);
+                int errorCode;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    errorCode = Interop.WebSocket.WebSocketGetAction(webSocketHandle,
+                        actionQueue,
+                        dataBuffers,
+                        ref dataBufferCount,
+                        out action,
+                        out _,
+                        out _,
+                        out actionContext);
+                }
 
                 if (!Succeeded(errorCode))
                 {
@@ -424,7 +486,11 @@ namespace System.Net.WebSockets
                     return;
                 }
 
-                Interop.WebSocket.WebSocketCompleteAction(webSocketHandle, actionContext, 0);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    Interop.WebSocket.WebSocketCompleteAction(webSocketHandle, actionContext, 0);
+                }
             }
         }
 
@@ -433,13 +499,23 @@ namespace System.Net.WebSockets
         {
             Interop.WebSocket.HttpHeader httpHeader = default;
 
-            IntPtr httpHeaderNamePtr = httpHeaderPtr->Name;
-            int length = (int)httpHeaderPtr->NameLength;
+            IntPtr httpHeaderNamePtr;
+            int length;
+            // SAFETY: To be audited
+            unsafe
+            {
+                httpHeaderNamePtr = httpHeaderPtr->Name;
+                length = (int)httpHeaderPtr->NameLength;
+            }
             Debug.Assert(length >= 0, "'length' MUST NOT be negative.");
 
             if (httpHeaderNamePtr != IntPtr.Zero)
             {
-                httpHeader.Name = Marshal.PtrToStringAnsi(httpHeaderNamePtr, length);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    httpHeader.Name = Marshal.PtrToStringAnsi(httpHeaderNamePtr, length);
+                }
             }
 
             if ((httpHeader.Name == null && length != 0) ||
@@ -449,9 +525,13 @@ namespace System.Net.WebSockets
                 throw new AccessViolationException();
             }
 
-            IntPtr httpHeaderValuePtr = httpHeaderPtr->Value;
-            length = (int)httpHeaderPtr->ValueLength;
-            httpHeader.Value = Marshal.PtrToStringAnsi(httpHeaderValuePtr, length);
+            // SAFETY: To be audited
+            unsafe
+            {
+                IntPtr httpHeaderValuePtr = httpHeaderPtr->Value;
+                length = (int)httpHeaderPtr->ValueLength;
+                httpHeader.Value = Marshal.PtrToStringAnsi(httpHeaderValuePtr, length);
+            }
 
             if ((httpHeader.Value == null && length != 0) ||
                 (httpHeader.Value != null && length != httpHeader.Value.Length))

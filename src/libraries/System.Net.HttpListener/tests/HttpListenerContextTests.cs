@@ -281,16 +281,20 @@ namespace System.Net.Tests
             public ArraySegment<byte> ToActual()
             {
                 ArraySegmentWrapper wrapper = default(ArraySegmentWrapper);
-                wrapper.Fake = this;
-                return wrapper.Actual;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    wrapper.Fake = this;
+                    return wrapper.Actual;
+                }
             }
         }
 
         [StructLayout(LayoutKind.Explicit)]
         public struct ArraySegmentWrapper
         {
-            [FieldOffset(0)] public ArraySegment<byte> Actual;
-            [FieldOffset(0)] public FakeArraySegment Fake;
+            [FieldOffset(0)] public unsafe ArraySegment<byte> Actual;
+            [FieldOffset(0)] public unsafe FakeArraySegment Fake;
         }
     }
 }

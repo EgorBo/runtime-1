@@ -6,18 +6,26 @@ using System.Runtime.InteropServices;
 
 namespace System.Net
 {
-    internal sealed unsafe class SyncRequestContext : RequestContextBase
+    internal sealed class SyncRequestContext : RequestContextBase
     {
         internal SyncRequestContext(int size)
         {
-            BaseConstruction(Allocate(size));
+            // SAFETY: To be audited
+            unsafe
+            {
+                BaseConstruction(Allocate(size));
+            }
         }
 
-        private Interop.HttpApi.HTTP_REQUEST* Allocate(int newSize)
+        private unsafe Interop.HttpApi.HTTP_REQUEST* Allocate(int newSize)
         {
             if (Size > 0 && Size == newSize)
             {
-                return RequestBlob;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    return RequestBlob;
+                }
             }
             SetBuffer(newSize);
 
@@ -26,7 +34,11 @@ namespace System.Net
 
         internal void Reset(int size)
         {
-            SetBlob(Allocate(size));
+            // SAFETY: To be audited
+            unsafe
+            {
+                SetBlob(Allocate(size));
+            }
         }
 
         protected override void OnReleasePins() { }

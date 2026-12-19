@@ -16,7 +16,7 @@ using System.Text;
 
 namespace System.Net
 {
-    public sealed unsafe partial class HttpListenerRequest
+    public sealed partial class HttpListenerRequest
     {
         private readonly ulong _requestId;
         internal ulong _connectionId;
@@ -48,7 +48,11 @@ namespace System.Net
         {
             if (NetEventSource.Log.IsEnabled())
             {
-                NetEventSource.Info(this, $"httpContext:${httpContext} memoryBlob {((IntPtr)memoryBlob.RequestBlob)}");
+                // SAFETY: To be audited
+                unsafe
+                {
+                    NetEventSource.Info(this, $"httpContext:${httpContext} memoryBlob {((IntPtr)memoryBlob.RequestBlob)}");
+                }
                 NetEventSource.Associate(this, httpContext);
             }
             _httpContext = httpContext;
@@ -56,33 +60,41 @@ namespace System.Net
             _boundaryType = BoundaryType.None;
 
             // Set up some of these now to avoid refcounting on memory blob later.
-            _requestId = memoryBlob.RequestBlob->RequestId;
-            _connectionId = memoryBlob.RequestBlob->ConnectionId;
-            _sslStatus = memoryBlob.RequestBlob->pSslInfo == null ? SslStatus.Insecure :
-                memoryBlob.RequestBlob->pSslInfo->SslClientCertNegotiated == 0 ? SslStatus.NoClientCert :
-                SslStatus.ClientCert;
-            if (memoryBlob.RequestBlob->pRawUrl != null && memoryBlob.RequestBlob->RawUrlLength > 0)
+            // SAFETY: To be audited
+            unsafe
             {
-                _rawUrl = Marshal.PtrToStringAnsi((IntPtr)memoryBlob.RequestBlob->pRawUrl, memoryBlob.RequestBlob->RawUrlLength);
-            }
+                _requestId = memoryBlob.RequestBlob->RequestId;
+                _connectionId = memoryBlob.RequestBlob->ConnectionId;
+                _sslStatus = memoryBlob.RequestBlob->pSslInfo == null ? SslStatus.Insecure :
+                    memoryBlob.RequestBlob->pSslInfo->SslClientCertNegotiated == 0 ? SslStatus.NoClientCert :
+                    SslStatus.ClientCert;
+                if (memoryBlob.RequestBlob->pRawUrl != null && memoryBlob.RequestBlob->RawUrlLength > 0)
+                {
+                    _rawUrl = Marshal.PtrToStringAnsi((IntPtr)memoryBlob.RequestBlob->pRawUrl, memoryBlob.RequestBlob->RawUrlLength);
+                }
 
-            Interop.HttpApi.HTTP_COOKED_URL cookedUrl = memoryBlob.RequestBlob->CookedUrl;
-            if (cookedUrl.pHost != null && cookedUrl.HostLength > 0)
-            {
-                _cookedUrlHost = Marshal.PtrToStringUni((IntPtr)cookedUrl.pHost, cookedUrl.HostLength / 2);
+                Interop.HttpApi.HTTP_COOKED_URL cookedUrl = memoryBlob.RequestBlob->CookedUrl;
+                if (cookedUrl.pHost != null && cookedUrl.HostLength > 0)
+                {
+                    _cookedUrlHost = Marshal.PtrToStringUni((IntPtr)cookedUrl.pHost, cookedUrl.HostLength / 2);
+                }
+                if (cookedUrl.pAbsPath != null && cookedUrl.AbsPathLength > 0)
+                {
+                    _cookedUrlPath = Marshal.PtrToStringUni((IntPtr)cookedUrl.pAbsPath, cookedUrl.AbsPathLength / 2);
+                }
+                if (cookedUrl.pQueryString != null && cookedUrl.QueryStringLength > 0)
+                {
+                    _cookedUrlQuery = Marshal.PtrToStringUni((IntPtr)cookedUrl.pQueryString, cookedUrl.QueryStringLength / 2);
+                }
+                _version = new Version(memoryBlob.RequestBlob->Version.MajorVersion, memoryBlob.RequestBlob->Version.MinorVersion);
             }
-            if (cookedUrl.pAbsPath != null && cookedUrl.AbsPathLength > 0)
-            {
-                _cookedUrlPath = Marshal.PtrToStringUni((IntPtr)cookedUrl.pAbsPath, cookedUrl.AbsPathLength / 2);
-            }
-            if (cookedUrl.pQueryString != null && cookedUrl.QueryStringLength > 0)
-            {
-                _cookedUrlQuery = Marshal.PtrToStringUni((IntPtr)cookedUrl.pQueryString, cookedUrl.QueryStringLength / 2);
-            }
-            _version = new Version(memoryBlob.RequestBlob->Version.MajorVersion, memoryBlob.RequestBlob->Version.MinorVersion);
             if (NetEventSource.Log.IsEnabled())
             {
-                NetEventSource.Info(this, $"RequestId:{RequestId} ConnectionId:{_connectionId} RawConnectionId:{memoryBlob.RequestBlob->RawConnectionId} UrlContext:{memoryBlob.RequestBlob->UrlContext} RawUrl:{_rawUrl} Version:{_version} Secure:{_sslStatus}");
+                // SAFETY: To be audited
+                unsafe
+                {
+                    NetEventSource.Info(this, $"RequestId:{RequestId} ConnectionId:{_connectionId} RawConnectionId:{memoryBlob.RequestBlob->RawConnectionId} UrlContext:{memoryBlob.RequestBlob->UrlContext} RawUrl:{_rawUrl} Version:{_version} Secure:{_sslStatus}");
+                }
                 NetEventSource.Info(this, $"httpContext:${httpContext} RequestUri:{RequestUri} Content-Length:{ContentLength64} HTTP Method:{HttpMethod}");
             }
             // Log headers
@@ -147,7 +159,11 @@ namespace System.Net
             get
             {
                 Guid guid = default;
-                *(1 + (ulong*)&guid) = RequestId;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    *(1 + (ulong*)&guid) = RequestId;
+                }
                 return guid;
             }
         }
@@ -347,22 +363,31 @@ namespace System.Net
                         if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Calling Interop.HttpApi.HttpReceiveClientCertificate size:" + size);
                         uint bytesReceived = 0;
 
-                        uint statusCode =
-                            Interop.HttpApi.HttpReceiveClientCertificate(
-                                HttpListenerContext.RequestQueueHandle,
-                                _connectionId,
-                                (uint)Interop.HttpApi.HTTP_FLAGS.NONE,
-                                asyncResult.RequestBlob,
-                                size,
-                                &bytesReceived,
-                                asyncResult.NativeOverlapped);
+                        uint statusCode;
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            statusCode =
+                                Interop.HttpApi.HttpReceiveClientCertificate(
+                                    HttpListenerContext.RequestQueueHandle,
+                                    _connectionId,
+                                    (uint)Interop.HttpApi.HTTP_FLAGS.NONE,
+                                    asyncResult.RequestBlob,
+                                    size,
+                                    &bytesReceived,
+                                    asyncResult.NativeOverlapped);
+                        }
 
                         if (NetEventSource.Log.IsEnabled())
                             NetEventSource.Info(this, "Call to Interop.HttpApi.HttpReceiveClientCertificate returned:" + statusCode + " bytesReceived:" + bytesReceived);
                         if (statusCode == Interop.HttpApi.ERROR_MORE_DATA)
                         {
-                            Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* pClientCertInfo = asyncResult.RequestBlob;
-                            size = bytesReceived + pClientCertInfo->CertEncodedSize;
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* pClientCertInfo = asyncResult.RequestBlob;
+                                size = bytesReceived + pClientCertInfo->CertEncodedSize;
+                            }
                             asyncResult.Reset(size);
                             continue;
                         }
@@ -446,21 +471,30 @@ namespace System.Net
                         if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Calling Interop.HttpApi.HttpReceiveClientCertificate size:" + size);
                         uint bytesReceived = 0;
 
-                        uint statusCode =
-                            Interop.HttpApi.HttpReceiveClientCertificate(
-                                HttpListenerContext.RequestQueueHandle,
-                                _connectionId,
-                                (uint)Interop.HttpApi.HTTP_FLAGS.NONE,
-                                pClientCertInfo,
-                                size,
-                                &bytesReceived,
-                                null);
+                        uint statusCode;
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            statusCode =
+                                Interop.HttpApi.HttpReceiveClientCertificate(
+                                    HttpListenerContext.RequestQueueHandle,
+                                    _connectionId,
+                                    (uint)Interop.HttpApi.HTTP_FLAGS.NONE,
+                                    pClientCertInfo,
+                                    size,
+                                    &bytesReceived,
+                                    null);
+                        }
 
                         if (NetEventSource.Log.IsEnabled())
                             NetEventSource.Info(this, "Call to Interop.HttpApi.HttpReceiveClientCertificate returned:" + statusCode + " bytesReceived:" + bytesReceived);
                         if (statusCode == Interop.HttpApi.ERROR_MORE_DATA)
                         {
-                            size = bytesReceived + pClientCertInfo->CertEncodedSize;
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                size = bytesReceived + pClientCertInfo->CertEncodedSize;
+                            }
                             continue;
                         }
                         else if (statusCode == Interop.HttpApi.ERROR_SUCCESS)
@@ -468,26 +502,40 @@ namespace System.Net
                             if (pClientCertInfo != null)
                             {
                                 if (NetEventSource.Log.IsEnabled())
-                                    NetEventSource.Info(this, $"pClientCertInfo:{(IntPtr)pClientCertInfo} pClientCertInfo->CertFlags: {pClientCertInfo->CertFlags} pClientCertInfo->CertEncodedSize: {pClientCertInfo->CertEncodedSize} pClientCertInfo->pCertEncoded: {(IntPtr)pClientCertInfo->pCertEncoded} pClientCertInfo->Token: {(IntPtr)pClientCertInfo->Token} pClientCertInfo->CertDeniedByMapper: {pClientCertInfo->CertDeniedByMapper}");
-
-                                if (pClientCertInfo->pCertEncoded != null)
                                 {
-                                    try
+                                    // SAFETY: To be audited
+                                    unsafe
                                     {
-                                        byte[] certEncoded = new byte[pClientCertInfo->CertEncodedSize];
-                                        Marshal.Copy((IntPtr)pClientCertInfo->pCertEncoded, certEncoded, 0, certEncoded.Length);
-                                        ClientCertificate = X509CertificateLoader.LoadCertificate(certEncoded);
-                                    }
-                                    catch (CryptographicException exception)
-                                    {
-                                        if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"CryptographicException={exception}");
-                                    }
-                                    catch (SecurityException exception)
-                                    {
-                                        if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"SecurityException={exception}");
+                                        NetEventSource.Info(this, $"pClientCertInfo:{(IntPtr)pClientCertInfo} pClientCertInfo->CertFlags: {pClientCertInfo->CertFlags} pClientCertInfo->CertEncodedSize: {pClientCertInfo->CertEncodedSize} pClientCertInfo->pCertEncoded: {(IntPtr)pClientCertInfo->pCertEncoded} pClientCertInfo->Token: {(IntPtr)pClientCertInfo->Token} pClientCertInfo->CertDeniedByMapper: {pClientCertInfo->CertDeniedByMapper}");
                                     }
                                 }
-                                _clientCertificateError = (int)pClientCertInfo->CertFlags;
+
+                                // SAFETY: To be audited
+                                unsafe
+                                {
+                                    if (pClientCertInfo->pCertEncoded != null)
+                                    {
+                                        try
+                                        {
+                                            byte[] certEncoded = new byte[pClientCertInfo->CertEncodedSize];
+                                            Marshal.Copy((IntPtr)pClientCertInfo->pCertEncoded, certEncoded, 0, certEncoded.Length);
+                                            ClientCertificate = X509CertificateLoader.LoadCertificate(certEncoded);
+                                        }
+                                        catch (CryptographicException exception)
+                                        {
+                                            if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"CryptographicException={exception}");
+                                        }
+                                        catch (SecurityException exception)
+                                        {
+                                            if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"SecurityException={exception}");
+                                        }
+                                    }
+                                }
+                                // SAFETY: To be audited
+                                unsafe
+                                {
+                                    _clientCertificateError = (int)pClientCertInfo->CertFlags;
+                                }
                             }
                         }
                         else

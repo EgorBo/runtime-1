@@ -7,9 +7,9 @@ using System.Threading;
 
 namespace System.Net
 {
-    internal sealed unsafe class AsyncRequestContext : RequestContextBase
+    internal sealed class AsyncRequestContext : RequestContextBase
     {
-        private NativeOverlapped* _nativeOverlapped;
+        private unsafe NativeOverlapped* _nativeOverlapped;
         private ThreadPoolBoundHandle? _boundHandle;
         private readonly ListenerAsyncResult _result;
 
@@ -32,71 +32,91 @@ namespace System.Net
         internal AsyncRequestContext(ThreadPoolBoundHandle boundHandle, ListenerAsyncResult result)
         {
             _result = result;
-            BaseConstruction(Allocate(boundHandle, 0));
+            // SAFETY: To be audited
+            unsafe
+            {
+                BaseConstruction(Allocate(boundHandle, 0));
+            }
         }
 
-        private Interop.HttpApi.HTTP_REQUEST* Allocate(ThreadPoolBoundHandle boundHandle, uint size)
+        private unsafe Interop.HttpApi.HTTP_REQUEST* Allocate(ThreadPoolBoundHandle boundHandle, uint size)
         {
             uint newSize = size != 0 ? size : RequestBuffer == IntPtr.Zero ? 4096 : Size;
-            if (_nativeOverlapped != null)
+            // SAFETY: To be audited
+            unsafe
             {
+                if (_nativeOverlapped != null)
+                {
 #if DEBUG
-                DebugRefCountReleaseNativeOverlapped();
+                    DebugRefCountReleaseNativeOverlapped();
 #endif
 
-                NativeOverlapped* nativeOverlapped = _nativeOverlapped;
-                _nativeOverlapped = null;
-                _boundHandle!.FreeNativeOverlapped(nativeOverlapped);
+                    NativeOverlapped* nativeOverlapped = _nativeOverlapped;
+                    _nativeOverlapped = null;
+                    _boundHandle!.FreeNativeOverlapped(nativeOverlapped);
+                }
+
+#if DEBUG
+                DebugRefCountAllocNativeOverlapped();
+#endif
+                SetBuffer(checked((int)newSize));
+                _boundHandle = boundHandle;
+                _nativeOverlapped = boundHandle.AllocateNativeOverlapped(ListenerAsyncResult.IOCallback, state: _result, pinData: RequestBuffer);
             }
-
-#if DEBUG
-            DebugRefCountAllocNativeOverlapped();
-#endif
-            SetBuffer(checked((int)newSize));
-            _boundHandle = boundHandle;
-            _nativeOverlapped = boundHandle.AllocateNativeOverlapped(ListenerAsyncResult.IOCallback, state: _result, pinData: RequestBuffer);
 
             return (Interop.HttpApi.HTTP_REQUEST*)RequestBuffer.ToPointer();
         }
 
         internal void Reset(ThreadPoolBoundHandle boundHandle, ulong requestId, uint size)
         {
-            SetBlob(Allocate(boundHandle, size));
-            RequestBlob->RequestId = requestId;
+            // SAFETY: To be audited
+            unsafe
+            {
+                SetBlob(Allocate(boundHandle, size));
+                RequestBlob->RequestId = requestId;
+            }
         }
 
         protected override void OnReleasePins()
         {
-            if (_nativeOverlapped != null)
+            // SAFETY: To be audited
+            unsafe
             {
+                if (_nativeOverlapped != null)
+                {
 #if DEBUG
-                DebugRefCountReleaseNativeOverlapped();
+                    DebugRefCountReleaseNativeOverlapped();
 #endif
 
-                NativeOverlapped* nativeOverlapped = _nativeOverlapped;
-                _nativeOverlapped = null;
-                _boundHandle!.FreeNativeOverlapped(nativeOverlapped);
+                    NativeOverlapped* nativeOverlapped = _nativeOverlapped;
+                    _nativeOverlapped = null;
+                    _boundHandle!.FreeNativeOverlapped(nativeOverlapped);
+                }
             }
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (_nativeOverlapped != null)
+            // SAFETY: To be audited
+            unsafe
             {
-                Debug.Assert(!disposing, "AsyncRequestContext::Dispose()|Must call ReleasePins() before calling Dispose().");
-                if (!Environment.HasShutdownStarted || disposing)
+                if (_nativeOverlapped != null)
                 {
+                    Debug.Assert(!disposing, "AsyncRequestContext::Dispose()|Must call ReleasePins() before calling Dispose().");
+                    if (!Environment.HasShutdownStarted || disposing)
+                    {
 #if DEBUG
-                    DebugRefCountReleaseNativeOverlapped();
+                        DebugRefCountReleaseNativeOverlapped();
 #endif
-                    _boundHandle!.FreeNativeOverlapped(_nativeOverlapped);
+                        _boundHandle!.FreeNativeOverlapped(_nativeOverlapped);
+                    }
                 }
             }
 
             base.Dispose(disposing);
         }
 
-        internal NativeOverlapped* NativeOverlapped
+        internal unsafe NativeOverlapped* NativeOverlapped
         {
             get
             {
@@ -104,7 +124,11 @@ namespace System.Net
                 Debug.Assert(Interlocked.Increment(ref _nativeOverlappedUsed) == 1, "NativeOverlapped reused.");
 #endif
 
-                return _nativeOverlapped;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    return _nativeOverlapped;
+                }
             }
         }
     }

@@ -9,31 +9,39 @@ using System.Threading;
 
 namespace System.Net
 {
-    internal sealed unsafe class ListenerClientCertAsyncResult : LazyAsyncResult
+    internal sealed class ListenerClientCertAsyncResult : LazyAsyncResult
     {
         private ThreadPoolBoundHandle? _boundHandle;
-        private NativeOverlapped* _pOverlapped;
+        private unsafe NativeOverlapped* _pOverlapped;
         private byte[]? _backingBuffer;
-        private Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* _memoryBlob;
+        private unsafe Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* _memoryBlob;
         private uint _size;
 
-        internal NativeOverlapped* NativeOverlapped
+        internal unsafe NativeOverlapped* NativeOverlapped
         {
             get
             {
-                return _pOverlapped;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    return _pOverlapped;
+                }
             }
         }
 
-        internal Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* RequestBlob
+        internal unsafe Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* RequestBlob
         {
             get
             {
-                return _memoryBlob;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    return _memoryBlob;
+                }
             }
         }
 
-        private static readonly IOCompletionCallback s_IOCallback = new IOCompletionCallback(WaitCallback);
+        private static readonly IOCompletionCallback s_IOCallback = /* SAFETY: To be audited */ unsafe(new IOCompletionCallback(WaitCallback));
 
         internal ListenerClientCertAsyncResult(ThreadPoolBoundHandle boundHandle, object asyncObject, object? userState, AsyncCallback? callback, uint size) : base(asyncObject, userState, callback)
         {
@@ -51,19 +59,31 @@ namespace System.Net
             }
             if (_size != 0)
             {
-                _boundHandle!.FreeNativeOverlapped(_pOverlapped);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _boundHandle!.FreeNativeOverlapped(_pOverlapped);
+                }
             }
             _size = size;
             if (size == 0)
             {
-                _pOverlapped = null;
-                _memoryBlob = null;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _pOverlapped = null;
+                    _memoryBlob = null;
+                }
                 _backingBuffer = null;
                 return;
             }
             _backingBuffer = new byte[checked((int)size)];
-            _pOverlapped = _boundHandle!.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: _backingBuffer);
-            _memoryBlob = (Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO*)Marshal.UnsafeAddrOfPinnedArrayElement(_backingBuffer, 0);
+            // SAFETY: To be audited
+            unsafe
+            {
+                _pOverlapped = _boundHandle!.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: _backingBuffer);
+                _memoryBlob = (Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO*)Marshal.UnsafeAddrOfPinnedArrayElement(_backingBuffer, 0);
+            }
         }
 
         internal void IOCompleted(uint errorCode, uint numBytes)
@@ -71,7 +91,7 @@ namespace System.Net
             IOCompleted(this, errorCode, numBytes);
         }
 
-        private static unsafe void IOCompleted(ListenerClientCertAsyncResult asyncResult, uint errorCode, uint numBytes)
+        private static void IOCompleted(ListenerClientCertAsyncResult asyncResult, uint errorCode, uint numBytes)
         {
             HttpListenerRequest httpListenerRequest = (HttpListenerRequest)asyncResult.AsyncObject!;
             object? result = null;
@@ -83,19 +103,27 @@ namespace System.Net
                     //return the size of the inital cert structure.  To get the full size,
                     //we need to add the certificate encoding size as well.
 
-                    Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* pClientCertInfo = asyncResult.RequestBlob;
-                    asyncResult.Reset(numBytes + pClientCertInfo->CertEncodedSize);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* pClientCertInfo = asyncResult.RequestBlob;
+                        asyncResult.Reset(numBytes + pClientCertInfo->CertEncodedSize);
+                    }
 
                     uint bytesReceived = 0;
-                    errorCode =
-                        Interop.HttpApi.HttpReceiveClientCertificate(
-                            httpListenerRequest.HttpListenerContext.RequestQueueHandle,
-                            httpListenerRequest._connectionId,
-                            (uint)Interop.HttpApi.HTTP_FLAGS.NONE,
-                            asyncResult._memoryBlob,
-                            asyncResult._size,
-                            &bytesReceived,
-                            asyncResult._pOverlapped);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        errorCode =
+                            Interop.HttpApi.HttpReceiveClientCertificate(
+                                httpListenerRequest.HttpListenerContext.RequestQueueHandle,
+                                httpListenerRequest._connectionId,
+                                (uint)Interop.HttpApi.HTTP_FLAGS.NONE,
+                                asyncResult._memoryBlob,
+                                asyncResult._size,
+                                &bytesReceived,
+                                asyncResult._pOverlapped);
+                    }
 
                     if (errorCode == Interop.HttpApi.ERROR_IO_PENDING ||
                        (errorCode == Interop.HttpApi.ERROR_SUCCESS && !HttpListener.SkipIOCPCallbackOnSuccess))
@@ -111,34 +139,53 @@ namespace System.Net
                 }
                 else
                 {
-                    Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* pClientCertInfo = asyncResult._memoryBlob;
+                    Interop.HttpApi.HTTP_SSL_CLIENT_CERT_INFO* pClientCertInfo;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        pClientCertInfo = asyncResult._memoryBlob;
+                    }
                     if (pClientCertInfo != null)
                     {
                         if (NetEventSource.Log.IsEnabled())
-                            NetEventSource.Info(null,
-  $"pClientCertInfo:{(IntPtr)pClientCertInfo} pClientCertInfo->CertFlags: {pClientCertInfo->CertFlags} pClientCertInfo->CertEncodedSize: {pClientCertInfo->CertEncodedSize} pClientCertInfo->pCertEncoded: {(IntPtr)pClientCertInfo->pCertEncoded} pClientCertInfo->Token: {(IntPtr)pClientCertInfo->Token} pClientCertInfo->CertDeniedByMapper: {pClientCertInfo->CertDeniedByMapper}");
-                        if (pClientCertInfo->pCertEncoded != null)
                         {
-                            try
+                            // SAFETY: To be audited
+                            unsafe
                             {
-                                byte[] certEncoded = new byte[pClientCertInfo->CertEncodedSize];
-                                Marshal.Copy((IntPtr)pClientCertInfo->pCertEncoded, certEncoded, 0, certEncoded.Length);
-                                result = httpListenerRequest.ClientCertificate = X509CertificateLoader.LoadCertificate(certEncoded);
-                            }
-                            catch (CryptographicException exception)
-                            {
-                                if (NetEventSource.Log.IsEnabled())
-                                    NetEventSource.Info(null,
-          $"HttpListenerRequest: {httpListenerRequest} caught CryptographicException: {exception}");
-                                result = exception;
-                            }
-                            catch (SecurityException exception)
-                            {
-                                if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(null, $"HttpListenerRequest: {httpListenerRequest} caught SecurityException: {exception}");
-                                result = exception;
+                                NetEventSource.Info(null,
+      $"pClientCertInfo:{(IntPtr)pClientCertInfo} pClientCertInfo->CertFlags: {pClientCertInfo->CertFlags} pClientCertInfo->CertEncodedSize: {pClientCertInfo->CertEncodedSize} pClientCertInfo->pCertEncoded: {(IntPtr)pClientCertInfo->pCertEncoded} pClientCertInfo->Token: {(IntPtr)pClientCertInfo->Token} pClientCertInfo->CertDeniedByMapper: {pClientCertInfo->CertDeniedByMapper}");
                             }
                         }
-                        httpListenerRequest.SetClientCertificateError((int)pClientCertInfo->CertFlags);
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            if (pClientCertInfo->pCertEncoded != null)
+                            {
+                                try
+                                {
+                                    byte[] certEncoded = new byte[pClientCertInfo->CertEncodedSize];
+                                    Marshal.Copy((IntPtr)pClientCertInfo->pCertEncoded, certEncoded, 0, certEncoded.Length);
+                                    result = httpListenerRequest.ClientCertificate = X509CertificateLoader.LoadCertificate(certEncoded);
+                                }
+                                catch (CryptographicException exception)
+                                {
+                                    if (NetEventSource.Log.IsEnabled())
+                                        NetEventSource.Info(null,
+              $"HttpListenerRequest: {httpListenerRequest} caught CryptographicException: {exception}");
+                                    result = exception;
+                                }
+                                catch (SecurityException exception)
+                                {
+                                    if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(null, $"HttpListenerRequest: {httpListenerRequest} caught SecurityException: {exception}");
+                                    result = exception;
+                                }
+                            }
+                        }
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            httpListenerRequest.SetClientCertificateError((int)pClientCertInfo->CertFlags);
+                        }
                     }
                 }
 
@@ -162,7 +209,12 @@ namespace System.Net
 
         private static unsafe void WaitCallback(uint errorCode, uint numBytes, NativeOverlapped* nativeOverlapped)
         {
-            ListenerClientCertAsyncResult asyncResult = (ListenerClientCertAsyncResult)ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
+            ListenerClientCertAsyncResult asyncResult;
+            // SAFETY: To be audited
+            unsafe
+            {
+                asyncResult = (ListenerClientCertAsyncResult)ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
+            }
             if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(null, $"errorCode:[{errorCode}] numBytes:[{numBytes}] nativeOverlapped:[{((long)nativeOverlapped)}]");
             IOCompleted(asyncResult, errorCode, numBytes);
         }
@@ -170,12 +222,16 @@ namespace System.Net
         // Will be called from the base class upon InvokeCallback()
         protected override void Cleanup()
         {
-            if (_pOverlapped != null)
+            // SAFETY: To be audited
+            unsafe
             {
-                _memoryBlob = null;
-                _boundHandle!.FreeNativeOverlapped(_pOverlapped);
-                _pOverlapped = null;
-                _boundHandle = null;
+                if (_pOverlapped != null)
+                {
+                    _memoryBlob = null;
+                    _boundHandle!.FreeNativeOverlapped(_pOverlapped);
+                    _pOverlapped = null;
+                    _boundHandle = null;
+                }
             }
             GC.SuppressFinalize(this);
             base.Cleanup();
@@ -183,11 +239,15 @@ namespace System.Net
 
         ~ListenerClientCertAsyncResult()
         {
-            if (_pOverlapped != null && !Environment.HasShutdownStarted)
+            // SAFETY: To be audited
+            unsafe
             {
-                _boundHandle!.FreeNativeOverlapped(_pOverlapped);
-                _pOverlapped = null;  // Must do this in case application calls GC.ReRegisterForFinalize().
-                _boundHandle = null;
+                if (_pOverlapped != null && !Environment.HasShutdownStarted)
+                {
+                    _boundHandle!.FreeNativeOverlapped(_pOverlapped);
+                    _pOverlapped = null;  // Must do this in case application calls GC.ReRegisterForFinalize().
+                    _boundHandle = null;
+                }
             }
         }
     }

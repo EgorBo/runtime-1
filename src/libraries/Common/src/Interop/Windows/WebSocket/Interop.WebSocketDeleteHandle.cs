@@ -10,7 +10,7 @@ internal static partial class Interop
     {
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.WebSocket)]
-        internal static partial void WebSocketDeleteHandle(
+        internal static unsafe partial void WebSocketDeleteHandle(
             IntPtr webSocketHandle);
     }
 }

@@ -14,7 +14,11 @@ namespace System.Net
 
         protected override bool ReleaseHandle()
         {
-            return (Interop.HttpApi.HttpCloseRequestQueue(handle) == Interop.HttpApi.ERROR_SUCCESS);
+            // SAFETY: To be audited
+            unsafe
+            {
+                return (Interop.HttpApi.HttpCloseRequestQueue(handle) == Interop.HttpApi.ERROR_SUCCESS);
+            }
         }
     }
 }

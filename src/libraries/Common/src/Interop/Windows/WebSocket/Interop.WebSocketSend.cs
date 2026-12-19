@@ -12,7 +12,7 @@ internal static partial class Interop
     {
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.WebSocket, EntryPoint = "WebSocketSend")]
-        internal static partial int WebSocketSend_Raw(
+        internal static unsafe partial int WebSocketSend_Raw(
             SafeHandle webSocketHandle,
             BufferType bufferType,
             ref Buffer buffer,
@@ -20,7 +20,7 @@ internal static partial class Interop
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.WebSocket, EntryPoint = "WebSocketSend")]
-        internal static partial int WebSocketSendWithoutBody_Raw(
+        internal static unsafe partial int WebSocketSendWithoutBody_Raw(
             SafeHandle webSocketHandle,
             BufferType bufferType,
             IntPtr buffer,

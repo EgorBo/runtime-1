@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace System.Net
 {
-    internal sealed unsafe partial class HttpResponseStream : Stream
+    internal sealed partial class HttpResponseStream : Stream
     {
         private readonly HttpListenerContext _httpContext;
         private long _leftToWrite = long.MinValue;
@@ -71,7 +71,11 @@ namespace System.Net
             {
                 if (size == 0)
                 {
-                    statusCode = _httpContext.Response.SendHeaders(null, null, flags, false);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        statusCode = _httpContext.Response.SendHeaders(null, null, flags, false);
+                    }
                 }
                 else
                 {
@@ -85,40 +89,60 @@ namespace System.Net
                             pBufferAsIntPtr = (IntPtr)NativeMemory.Alloc(dataToWrite);
                             for (int i = 0; i < chunkHeader.Length; i++)
                             {
-                                Marshal.WriteByte(pBufferAsIntPtr, i, (byte)chunkHeader[i]);
+                                // SAFETY: To be audited
+                                unsafe
+                                {
+                                    Marshal.WriteByte(pBufferAsIntPtr, i, (byte)chunkHeader[i]);
+                                }
                             }
-                            Marshal.WriteInt16(pBufferAsIntPtr, chunkHeader.Length, 0x0A0D);
-                            Marshal.Copy(buffer, offset, pBufferAsIntPtr + chunkHeader.Length + 2, size);
-                            Marshal.WriteInt16(pBufferAsIntPtr, (int)(dataToWrite - 2), 0x0A0D);
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                Marshal.WriteInt16(pBufferAsIntPtr, chunkHeader.Length, 0x0A0D);
+                                Marshal.Copy(buffer, offset, pBufferAsIntPtr + chunkHeader.Length + 2, size);
+                                Marshal.WriteInt16(pBufferAsIntPtr, (int)(dataToWrite - 2), 0x0A0D);
+                            }
                             pBuffer = (byte*)pBufferAsIntPtr;
                             offset = 0;
                         }
                         Interop.HttpApi.HTTP_DATA_CHUNK dataChunk = default;
-                        dataChunk.DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
-                        dataChunk.pBuffer = (byte*)(pBuffer + offset);
-                        dataChunk.BufferLength = dataToWrite;
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            dataChunk.DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+                            dataChunk.pBuffer = (byte*)(pBuffer + offset);
+                            dataChunk.BufferLength = dataToWrite;
+                        }
 
                         flags |= _leftToWrite == size ? Interop.HttpApi.HTTP_FLAGS.NONE : Interop.HttpApi.HTTP_FLAGS.HTTP_SEND_RESPONSE_FLAG_MORE_DATA;
                         if (!sentHeaders)
                         {
-                            statusCode = _httpContext.Response.SendHeaders(&dataChunk, null, flags, false);
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                statusCode = _httpContext.Response.SendHeaders(&dataChunk, null, flags, false);
+                            }
                         }
                         else
                         {
                             if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Calling Interop.HttpApi.HttpSendResponseEntityBody");
 
-                            statusCode =
-                                Interop.HttpApi.HttpSendResponseEntityBody(
-                                    _httpContext.RequestQueueHandle,
-                                    _httpContext.RequestId,
-                                    (uint)flags,
-                                    1,
-                                    &dataChunk,
-                                    null,
-                                    null,
-                                    0,
-                                    null,
-                                    null);
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                statusCode =
+                                    Interop.HttpApi.HttpSendResponseEntityBody(
+                                        _httpContext.RequestQueueHandle,
+                                        _httpContext.RequestId,
+                                        (uint)flags,
+                                        1,
+                                        &dataChunk,
+                                        null,
+                                        null,
+                                        0,
+                                        null,
+                                        null);
+                            }
 
                             if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Call to Interop.HttpApi.HttpSendResponseEntityBody returned:" + statusCode);
                             if (_httpContext.Listener!.IgnoreWriteExceptions)
@@ -174,24 +198,32 @@ namespace System.Net
             {
                 if (!sentHeaders)
                 {
-                    statusCode = _httpContext.Response.SendHeaders(null, asyncResult, flags, false);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        statusCode = _httpContext.Response.SendHeaders(null, asyncResult, flags, false);
+                    }
                 }
                 else
                 {
                     if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Calling Interop.HttpApi.HttpSendResponseEntityBody");
 
-                    statusCode =
-                        Interop.HttpApi.HttpSendResponseEntityBody(
-                            _httpContext.RequestQueueHandle,
-                            _httpContext.RequestId,
-                            (uint)flags,
-                            asyncResult.dataChunkCount,
-                            asyncResult.pDataChunks,
-                            &bytesSent,
-                            null,
-                            0,
-                            asyncResult._pOverlapped,
-                            null);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        statusCode =
+                            Interop.HttpApi.HttpSendResponseEntityBody(
+                                _httpContext.RequestQueueHandle,
+                                _httpContext.RequestId,
+                                (uint)flags,
+                                asyncResult.dataChunkCount,
+                                asyncResult.pDataChunks,
+                                &bytesSent,
+                                null,
+                                0,
+                                asyncResult._pOverlapped,
+                                null);
+                    }
 
                     if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Call to Interop.HttpApi.HttpSendResponseEntityBody returned:" + statusCode);
                 }
@@ -304,46 +336,50 @@ namespace System.Net
                 {
                     flags |= Interop.HttpApi.HTTP_FLAGS.HTTP_SEND_RESPONSE_FLAG_DISCONNECT;
                 }
-                fixed (void* pBuffer = &MemoryMarshal.GetReference(ChunkTerminator))
+                // SAFETY: To be audited
+                unsafe
                 {
-                    Interop.HttpApi.HTTP_DATA_CHUNK* pDataChunk = null;
-                    if (_httpContext.Response.BoundaryType == BoundaryType.Chunked)
+                    fixed (void* pBuffer = &MemoryMarshal.GetReference(ChunkTerminator))
                     {
-                        Interop.HttpApi.HTTP_DATA_CHUNK dataChunk = default;
-                        dataChunk.DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
-                        dataChunk.pBuffer = (byte*)pBuffer;
-                        dataChunk.BufferLength = (uint)ChunkTerminator.Length;
-                        pDataChunk = &dataChunk;
-                    }
-                    if (!sentHeaders)
-                    {
-                        statusCode = _httpContext.Response.SendHeaders(pDataChunk, null, flags, false);
-                    }
-                    else
-                    {
-                        if (NetEventSource.Log.IsEnabled())
-                            NetEventSource.Info(this, "Calling Interop.HttpApi.HttpSendResponseEntityBody");
-
-                        statusCode =
-                            Interop.HttpApi.HttpSendResponseEntityBody(
-                                _httpContext.RequestQueueHandle,
-                                _httpContext.RequestId,
-                                (uint)flags,
-                                pDataChunk != null ? (ushort)1 : (ushort)0,
-                                pDataChunk,
-                                null,
-                                null,
-                                0,
-                                null,
-                                null);
-
-                        if (NetEventSource.Log.IsEnabled())
-                            NetEventSource.Info(this, "Call to Interop.HttpApi.HttpSendResponseEntityBody returned:" + statusCode);
-                        if (_httpContext.Listener!.IgnoreWriteExceptions)
+                        Interop.HttpApi.HTTP_DATA_CHUNK* pDataChunk = null;
+                        if (_httpContext.Response.BoundaryType == BoundaryType.Chunked)
+                        {
+                            Interop.HttpApi.HTTP_DATA_CHUNK dataChunk = default;
+                            dataChunk.DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+                            dataChunk.pBuffer = (byte*)pBuffer;
+                            dataChunk.BufferLength = (uint)ChunkTerminator.Length;
+                            pDataChunk = &dataChunk;
+                        }
+                        if (!sentHeaders)
+                        {
+                            statusCode = _httpContext.Response.SendHeaders(pDataChunk, null, flags, false);
+                        }
+                        else
                         {
                             if (NetEventSource.Log.IsEnabled())
-                                NetEventSource.Info(this, "Suppressing error");
-                            statusCode = Interop.HttpApi.ERROR_SUCCESS;
+                                NetEventSource.Info(this, "Calling Interop.HttpApi.HttpSendResponseEntityBody");
+
+                            statusCode =
+                                Interop.HttpApi.HttpSendResponseEntityBody(
+                                    _httpContext.RequestQueueHandle,
+                                    _httpContext.RequestId,
+                                    (uint)flags,
+                                    pDataChunk != null ? (ushort)1 : (ushort)0,
+                                    pDataChunk,
+                                    null,
+                                    null,
+                                    0,
+                                    null,
+                                    null);
+
+                            if (NetEventSource.Log.IsEnabled())
+                                NetEventSource.Info(this, "Call to Interop.HttpApi.HttpSendResponseEntityBody returned:" + statusCode);
+                            if (_httpContext.Listener!.IgnoreWriteExceptions)
+                            {
+                                if (NetEventSource.Log.IsEnabled())
+                                    NetEventSource.Info(this, "Suppressing error");
+                                statusCode = Interop.HttpApi.ERROR_SUCCESS;
+                            }
                         }
                     }
                 }
@@ -352,7 +388,11 @@ namespace System.Net
             {
                 if (!sentHeaders)
                 {
-                    statusCode = _httpContext.Response.SendHeaders(null, null, flags, false);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        statusCode = _httpContext.Response.SendHeaders(null, null, flags, false);
+                    }
                 }
             }
             if (statusCode != Interop.HttpApi.ERROR_SUCCESS && statusCode != Interop.HttpApi.ERROR_HANDLE_EOF)
@@ -380,7 +420,11 @@ namespace System.Net
             if (asyncState != null && !asyncState.IsCompleted)
             {
                 // It is safe to ignore the return value on a cancel operation because the connection is being closed
-                Interop.Kernel32.CancelIoEx(requestQueueHandle, asyncState._pOverlapped);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    Interop.Kernel32.CancelIoEx(requestQueueHandle, asyncState._pOverlapped);
+                }
             }
         }
     }

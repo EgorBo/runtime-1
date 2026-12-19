@@ -32,13 +32,19 @@ namespace System.Net
             }
         }
 
-        public unsafe HttpListenerSession(HttpListener listener)
+        public HttpListenerSession(HttpListener listener)
         {
             Listener = listener;
 
-            uint statusCode =
-                Interop.HttpApi.HttpCreateRequestQueue(
-                    Interop.HttpApi.s_version, null!, null, 0, out HttpRequestQueueV2Handle requestQueueHandle);
+            HttpRequestQueueV2Handle requestQueueHandle;
+            uint statusCode;
+            // SAFETY: To be audited
+            unsafe
+            {
+                statusCode =
+                    Interop.HttpApi.HttpCreateRequestQueue(
+                        Interop.HttpApi.s_version, null!, null, 0, out requestQueueHandle);
+            }
 
             if (statusCode != Interop.HttpApi.ERROR_SUCCESS)
             {
@@ -46,19 +52,23 @@ namespace System.Net
             }
 
             // Disabling callbacks when IO operation completes synchronously (returns ErrorCodes.ERROR_SUCCESS)
-            if (HttpListener.SkipIOCPCallbackOnSuccess &&
-                !Interop.Kernel32.SetFileCompletionNotificationModes(
-                    requestQueueHandle,
-                    Interop.Kernel32.FileCompletionNotificationModes.SkipCompletionPortOnSuccess |
-                    Interop.Kernel32.FileCompletionNotificationModes.SkipSetEventOnHandle))
+            // SAFETY: To be audited
+            unsafe
             {
-                throw new HttpListenerException(Marshal.GetLastPInvokeError());
+                if (HttpListener.SkipIOCPCallbackOnSuccess &&
+                    !Interop.Kernel32.SetFileCompletionNotificationModes(
+                        requestQueueHandle,
+                        Interop.Kernel32.FileCompletionNotificationModes.SkipCompletionPortOnSuccess |
+                        Interop.Kernel32.FileCompletionNotificationModes.SkipSetEventOnHandle))
+                {
+                    throw new HttpListenerException(Marshal.GetLastPInvokeError());
+                }
             }
 
             RequestQueueHandle = requestQueueHandle;
         }
 
-        public unsafe void CloseRequestQueueHandle()
+        public void CloseRequestQueueHandle()
         {
             lock (this)
             {
@@ -73,7 +83,11 @@ namespace System.Net
                     // GetContext call until the next request arrives.
                     try
                     {
-                        Interop.Kernel32.CancelIoEx(RequestQueueHandle, null); // This cancels the synchronous call to HttpReceiveHttpRequest
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            Interop.Kernel32.CancelIoEx(RequestQueueHandle, null); // This cancels the synchronous call to HttpReceiveHttpRequest
+                        }
                     }
                     catch (ObjectDisposedException)
                     {

@@ -6,9 +6,9 @@ using System.Threading;
 
 namespace System.Net
 {
-    internal sealed unsafe class ListenerAsyncResult : LazyAsyncResult
+    internal sealed class ListenerAsyncResult : LazyAsyncResult
     {
-        private static readonly IOCompletionCallback s_ioCallback = new IOCompletionCallback(WaitCallback);
+        private static readonly IOCompletionCallback s_ioCallback = /* SAFETY: To be audited */ unsafe(new IOCompletionCallback(WaitCallback));
         private AsyncRequestContext? _requestContext;
 
         internal static IOCompletionCallback IOCallback => s_ioCallback;
@@ -62,7 +62,11 @@ namespace System.Net
                     }
                     else
                     {
-                        asyncResult._requestContext!.Reset(listenerSession.RequestQueueBoundHandle, asyncResult._requestContext.RequestBlob->RequestId, numBytes);
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            asyncResult._requestContext!.Reset(listenerSession.RequestQueueBoundHandle, asyncResult._requestContext.RequestBlob->RequestId, numBytes);
+                        }
                     }
 
                     // We need to issue a new request, either because auth failed, or because our buffer was too small the first time.
@@ -96,7 +100,12 @@ namespace System.Net
 
         private static unsafe void WaitCallback(uint errorCode, uint numBytes, NativeOverlapped* nativeOverlapped)
         {
-            ListenerAsyncResult asyncResult = (ListenerAsyncResult)ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
+            ListenerAsyncResult asyncResult;
+            // SAFETY: To be audited
+            unsafe
+            {
+                asyncResult = (ListenerAsyncResult)ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
+            }
             IOCompleted(asyncResult, errorCode, numBytes);
         }
 
@@ -106,38 +115,53 @@ namespace System.Net
             while (true)
             {
                 Debug.Assert(_requestContext != null);
-                if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"Calling Interop.HttpApi.HttpReceiveHttpRequest RequestId: {_requestContext.RequestBlob->RequestId} Buffer: 0x{(IntPtr)_requestContext.RequestBlob:x} Size: {_requestContext.Size}");
+                if (NetEventSource.Log.IsEnabled())
+                {
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        NetEventSource.Info(this, $"Calling Interop.HttpApi.HttpReceiveHttpRequest RequestId: {_requestContext.RequestBlob->RequestId} Buffer: 0x{(IntPtr)_requestContext.RequestBlob:x} Size: {_requestContext.Size}");
+                    }
+                }
                 uint bytesTransferred = 0;
                 Debug.Assert(AsyncObject != null);
                 HttpListenerSession listenerSession = (HttpListenerSession)AsyncObject!;
-                statusCode = Interop.HttpApi.HttpReceiveHttpRequest(
-                    listenerSession.RequestQueueHandle,
-                    _requestContext.RequestBlob->RequestId,
-                    (uint)Interop.HttpApi.HTTP_FLAGS.HTTP_RECEIVE_REQUEST_FLAG_COPY_BODY,
-                    _requestContext.RequestBlob,
-                    _requestContext.Size,
-                    &bytesTransferred,
-                    _requestContext.NativeOverlapped);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    statusCode = Interop.HttpApi.HttpReceiveHttpRequest(
+                        listenerSession.RequestQueueHandle,
+                        _requestContext.RequestBlob->RequestId,
+                        (uint)Interop.HttpApi.HTTP_FLAGS.HTTP_RECEIVE_REQUEST_FLAG_COPY_BODY,
+                        _requestContext.RequestBlob,
+                        _requestContext.Size,
+                        &bytesTransferred,
+                        _requestContext.NativeOverlapped);
+                }
 
                 if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Call to Interop.HttpApi.HttpReceiveHttpRequest returned:" + statusCode);
-                if (statusCode == Interop.HttpApi.ERROR_INVALID_PARAMETER && _requestContext.RequestBlob->RequestId != 0)
+                // SAFETY: To be audited
+                unsafe
                 {
-                    // we might get this if somebody stole our RequestId,
-                    // set RequestId to 0 and start all over again with the buffer we just allocated
-                    _requestContext.RequestBlob->RequestId = 0;
-                    continue;
-                }
-                else if (statusCode == Interop.HttpApi.ERROR_MORE_DATA)
-                {
-                    // the buffer was not big enough to fit the headers, we need
-                    // to read the RequestId returned, allocate a new buffer of the required size
-                    _requestContext.Reset(listenerSession.RequestQueueBoundHandle, _requestContext.RequestBlob->RequestId, bytesTransferred);
-                    continue;
-                }
-                else if (statusCode == Interop.HttpApi.ERROR_SUCCESS && HttpListener.SkipIOCPCallbackOnSuccess)
-                {
-                    // IO operation completed synchronously - callback won't be called to signal completion.
-                    IOCompleted(this, statusCode, bytesTransferred);
+                    if (statusCode == Interop.HttpApi.ERROR_INVALID_PARAMETER && _requestContext.RequestBlob->RequestId != 0)
+                    {
+                        // we might get this if somebody stole our RequestId,
+                        // set RequestId to 0 and start all over again with the buffer we just allocated
+                        _requestContext.RequestBlob->RequestId = 0;
+                        continue;
+                    }
+                    else if (statusCode == Interop.HttpApi.ERROR_MORE_DATA)
+                    {
+                        // the buffer was not big enough to fit the headers, we need
+                        // to read the RequestId returned, allocate a new buffer of the required size
+                        _requestContext.Reset(listenerSession.RequestQueueBoundHandle, _requestContext.RequestBlob->RequestId, bytesTransferred);
+                        continue;
+                    }
+                    else if (statusCode == Interop.HttpApi.ERROR_SUCCESS && HttpListener.SkipIOCPCallbackOnSuccess)
+                    {
+                        // IO operation completed synchronously - callback won't be called to signal completion.
+                        IOCompleted(this, statusCode, bytesTransferred);
+                    }
                 }
                 break;
             }

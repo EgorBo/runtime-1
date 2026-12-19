@@ -1805,8 +1805,12 @@ namespace System.Net.WebSockets
                     Interop.WebSocket.Buffer payloadBuffer;
                     payloadBuffer = default;
                     _webSocket._internalBuffer.PinSendBuffer(buffer.Value, out _BufferHasBeenPinned);
-                    payloadBuffer.Data.BufferData = _webSocket._internalBuffer.ConvertPinnedSendPayloadToNative(buffer.Value);
-                    payloadBuffer.Data.BufferLength = (uint)buffer.Value.Count;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        payloadBuffer.Data.BufferData = _webSocket._internalBuffer.ConvertPinnedSendPayloadToNative(buffer.Value);
+                        payloadBuffer.Data.BufferLength = (uint)buffer.Value.Count;
+                    }
                     return payloadBuffer;
                 }
 
@@ -1887,11 +1891,19 @@ namespace System.Net.WebSockets
                             "The close reason is too long.");
                         ArraySegment<byte> closeBuffer = new ArraySegment<byte>(blob, 0, Math.Min(WebSocketValidate.MaxControlFramePayloadLength, blob.Length));
                         _webSocket._internalBuffer.PinSendBuffer(closeBuffer, out _BufferHasBeenPinned);
-                        payloadBuffer.CloseStatus.ReasonData = _webSocket._internalBuffer.ConvertPinnedSendPayloadToNative(closeBuffer);
-                        payloadBuffer.CloseStatus.ReasonLength = (uint)closeBuffer.Count;
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            payloadBuffer.CloseStatus.ReasonData = _webSocket._internalBuffer.ConvertPinnedSendPayloadToNative(closeBuffer);
+                            payloadBuffer.CloseStatus.ReasonLength = (uint)closeBuffer.Count;
+                        }
                     }
 
-                    payloadBuffer.CloseStatus.CloseStatus = (ushort)CloseStatus;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        payloadBuffer.CloseStatus.CloseStatus = (ushort)CloseStatus;
+                    }
                     return payloadBuffer;
                 }
             }

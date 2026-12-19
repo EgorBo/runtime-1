@@ -31,8 +31,12 @@ namespace System.Net
         protected override bool ReleaseHandle()
         {
             // Closing server session also closes all open url groups under that server session.
-            return (Interop.HttpApi.HttpCloseServerSession(_serverSessionId) ==
-                Interop.HttpApi.ERROR_SUCCESS);
+            // SAFETY: To be audited
+            unsafe
+            {
+                return (Interop.HttpApi.HttpCloseServerSession(_serverSessionId) ==
+                    Interop.HttpApi.ERROR_SUCCESS);
+            }
         }
     }
 }

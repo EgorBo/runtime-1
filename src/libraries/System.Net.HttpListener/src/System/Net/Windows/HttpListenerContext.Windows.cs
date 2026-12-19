@@ -12,14 +12,21 @@ using System.Threading.Tasks;
 
 namespace System.Net
 {
-    public sealed unsafe partial class HttpListenerContext
+    public sealed partial class HttpListenerContext
     {
         private string? _mutualAuthentication;
         internal HttpListenerSession ListenerSession { get; }
 
         internal HttpListenerContext(HttpListenerSession session, RequestContextBase memoryBlob)
         {
-            if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"httpListener {session.Listener} requestBlob={((IntPtr)memoryBlob.RequestBlob)}");
+            if (NetEventSource.Log.IsEnabled())
+            {
+                // SAFETY: To be audited
+                unsafe
+                {
+                    NetEventSource.Info(this, $"httpListener {session.Listener} requestBlob={((IntPtr)memoryBlob.RequestBlob)}");
+                }
+            }
             _listener = session.Listener;
             ListenerSession = session;
             Request = new HttpListenerRequest(this, memoryBlob);
@@ -125,14 +132,23 @@ namespace System.Net
         internal static void CancelRequest(SafeHandle requestQueueHandle, ulong requestId)
         {
             // It is safe to ignore the return value on a cancel operation because the connection is being closed
-            Interop.HttpApi.HttpCancelHttpRequest(requestQueueHandle, requestId, IntPtr.Zero);
+            // SAFETY: To be audited
+            unsafe
+            {
+                Interop.HttpApi.HttpCancelHttpRequest(requestQueueHandle, requestId, IntPtr.Zero);
+            }
         }
 
         // The request is being aborted, but large writes may be in progress. Cancel them.
         internal void ForceCancelRequest(SafeHandle requestQueueHandle, ulong requestId)
         {
-            uint statusCode = Interop.HttpApi.HttpCancelHttpRequest(requestQueueHandle, requestId,
-                IntPtr.Zero);
+            uint statusCode;
+            // SAFETY: To be audited
+            unsafe
+            {
+                statusCode = Interop.HttpApi.HttpCancelHttpRequest(requestQueueHandle, requestId,
+                    IntPtr.Zero);
+            }
 
             // Either the connection has already dropped, or the last write is in progress.
             // The requestId becomes invalid as soon as the last Content-Length write starts.

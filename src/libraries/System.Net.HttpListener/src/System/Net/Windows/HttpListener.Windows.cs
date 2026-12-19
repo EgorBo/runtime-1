@@ -17,7 +17,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace System.Net
 {
-    public sealed unsafe partial class HttpListener
+    public sealed partial class HttpListener
     {
         public static bool IsSupported => Interop.HttpApi.s_supported;
 
@@ -108,8 +108,13 @@ namespace System.Net
             //
             // Set the url group property using Http Api.
             //
-            uint statusCode = Interop.HttpApi.HttpSetUrlGroupProperty(
-                _urlGroupId, property, info, infosize);
+            uint statusCode;
+            // SAFETY: To be audited
+            unsafe
+            {
+                statusCode = Interop.HttpApi.HttpSetUrlGroupProperty(
+                    _urlGroupId, property, info, infosize);
+            }
 
             if (statusCode != Interop.HttpApi.ERROR_SUCCESS)
             {
@@ -138,9 +143,13 @@ namespace System.Net
                 (ushort)timeouts[(int)Interop.HttpApi.HTTP_TIMEOUT_TYPE.HeaderWait];
             timeoutinfo.MinSendRate = minSendBytesPerSecond;
 
-            SetUrlGroupProperty(
-                Interop.HttpApi.HTTP_SERVER_PROPERTY.HttpServerTimeoutsProperty,
-                &timeoutinfo, (uint)sizeof(Interop.HttpApi.HTTP_TIMEOUT_LIMIT_INFO));
+            // SAFETY: To be audited
+            unsafe
+            {
+                SetUrlGroupProperty(
+                    Interop.HttpApi.HTTP_SERVER_PROPERTY.HttpServerTimeoutsProperty,
+                    &timeoutinfo, (uint)sizeof(Interop.HttpApi.HTTP_TIMEOUT_LIMIT_INFO));
+            }
         }
 
         public HttpListenerTimeoutManager TimeoutManager
@@ -176,8 +185,13 @@ namespace System.Net
 
             try
             {
-                uint statusCode = Interop.HttpApi.HttpCreateServerSession(
-                    Interop.HttpApi.s_version, &id, 0);
+                uint statusCode;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    statusCode = Interop.HttpApi.HttpCreateServerSession(
+                        Interop.HttpApi.s_version, &id, 0);
+                }
 
                 if (statusCode != Interop.HttpApi.ERROR_SUCCESS)
                 {
@@ -189,8 +203,12 @@ namespace System.Net
                 _serverSessionHandle = new HttpServerSessionHandle(id);
 
                 id = 0;
-                statusCode = Interop.HttpApi.HttpCreateUrlGroup(
-                    _serverSessionHandle.DangerousGetServerSessionId(), &id, 0);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    statusCode = Interop.HttpApi.HttpCreateUrlGroup(
+                        _serverSessionHandle.DangerousGetServerSessionId(), &id, 0);
+                }
 
                 if (statusCode != Interop.HttpApi.ERROR_SUCCESS)
                 {
@@ -291,7 +309,12 @@ namespace System.Net
 
             Debug.Assert(_urlGroupId != 0, "HttpCloseUrlGroup called with invalid url group id");
 
-            uint statusCode = Interop.HttpApi.HttpCloseUrlGroup(_urlGroupId);
+            uint statusCode;
+            // SAFETY: To be audited
+            unsafe
+            {
+                statusCode = Interop.HttpApi.HttpCloseUrlGroup(_urlGroupId);
+            }
 
             if (statusCode != Interop.HttpApi.ERROR_SUCCESS)
             {
@@ -315,8 +338,12 @@ namespace System.Net
             info.Flags = Interop.HttpApi.HTTP_FLAGS.HTTP_PROPERTY_FLAG_PRESENT;
             info.RequestQueueHandle = _currentSession!.RequestQueueHandle.DangerousGetHandle();
 
-            SetUrlGroupProperty(Interop.HttpApi.HTTP_SERVER_PROPERTY.HttpServerBindingProperty,
-                &info, (uint)sizeof(Interop.HttpApi.HTTP_BINDING_INFO));
+            // SAFETY: To be audited
+            unsafe
+            {
+                SetUrlGroupProperty(Interop.HttpApi.HTTP_SERVER_PROPERTY.HttpServerBindingProperty,
+                    &info, (uint)sizeof(Interop.HttpApi.HTTP_BINDING_INFO));
+            }
         }
 
         private void DetachRequestQueueFromUrlGroup()
@@ -334,9 +361,14 @@ namespace System.Net
             info.Flags = Interop.HttpApi.HTTP_FLAGS.NONE;
             info.RequestQueueHandle = IntPtr.Zero;
 
-            uint statusCode = Interop.HttpApi.HttpSetUrlGroupProperty(_urlGroupId,
-                Interop.HttpApi.HTTP_SERVER_PROPERTY.HttpServerBindingProperty,
-                &info, (uint)sizeof(Interop.HttpApi.HTTP_BINDING_INFO));
+            uint statusCode;
+            // SAFETY: To be audited
+            unsafe
+            {
+                statusCode = Interop.HttpApi.HttpSetUrlGroupProperty(_urlGroupId,
+                    Interop.HttpApi.HTTP_SERVER_PROPERTY.HttpServerBindingProperty,
+                    &info, (uint)sizeof(Interop.HttpApi.HTTP_BINDING_INFO));
+            }
 
             if (statusCode != Interop.HttpApi.ERROR_SUCCESS)
             {
@@ -451,7 +483,11 @@ namespace System.Net
 
         private void RemovePrefixCore(string uriPrefix)
         {
-            Interop.HttpApi.HttpRemoveUrlFromUrlGroup(_urlGroupId, uriPrefix, 0);
+            // SAFETY: To be audited
+            unsafe
+            {
+                Interop.HttpApi.HttpRemoveUrlFromUrlGroup(_urlGroupId, uriPrefix, 0);
+            }
         }
 
         private void AddAllPrefixes()
@@ -470,11 +506,16 @@ namespace System.Net
         {
             if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Calling Interop.HttpApi.HttpAddUrl[ToUrlGroup]");
 
-            uint statusCode = Interop.HttpApi.HttpAddUrlToUrlGroup(
-                                  _urlGroupId,
-                                  registeredPrefix,
-                                  0,
-                                  0);
+            uint statusCode;
+            // SAFETY: To be audited
+            unsafe
+            {
+                statusCode = Interop.HttpApi.HttpAddUrlToUrlGroup(
+                                      _urlGroupId,
+                                      registeredPrefix,
+                                      0,
+                                      0);
+            }
             if (statusCode != Interop.HttpApi.ERROR_SUCCESS)
             {
                 if (statusCode == Interop.HttpApi.ERROR_ALREADY_EXISTS)
@@ -520,15 +561,19 @@ namespace System.Net
                     {
                         if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"Calling Interop.HttpApi.HttpReceiveHttpRequest RequestId: {requestId}");
                         uint bytesTransferred = 0;
-                        statusCode =
-                            Interop.HttpApi.HttpReceiveHttpRequest(
-                                session.RequestQueueHandle,
-                                requestId,
-                                (uint)Interop.HttpApi.HTTP_FLAGS.HTTP_RECEIVE_REQUEST_FLAG_COPY_BODY,
-                                memoryBlob.RequestBlob,
-                                size,
-                                &bytesTransferred,
-                                null);
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            statusCode =
+                                Interop.HttpApi.HttpReceiveHttpRequest(
+                                    session.RequestQueueHandle,
+                                    requestId,
+                                    (uint)Interop.HttpApi.HTTP_FLAGS.HTTP_RECEIVE_REQUEST_FLAG_COPY_BODY,
+                                    memoryBlob.RequestBlob,
+                                    size,
+                                    &bytesTransferred,
+                                    null);
+                        }
 
                         if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Call to Interop.HttpApi.HttpReceiveHttpRequest returned:" + statusCode);
 
@@ -544,7 +589,11 @@ namespace System.Net
                             // the buffer was not big enough to fit the headers, we need
                             // to read the RequestId returned, allocate a new buffer of the required size
                             size = bytesTransferred;
-                            requestId = memoryBlob.RequestBlob->RequestId;
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                requestId = memoryBlob.RequestBlob->RequestId;
+                            }
                             memoryBlob.Reset(checked((int)size));
                             continue;
                         }
@@ -600,10 +649,14 @@ namespace System.Net
         internal static bool ValidateRequest(HttpListenerSession session, RequestContextBase requestMemory)
         {
             // Block potential DOS attacks
-            if (requestMemory.RequestBlob->Headers.UnknownHeaderCount > UnknownHeaderLimit)
+            // SAFETY: To be audited
+            unsafe
             {
-                SendError(session, requestMemory.RequestBlob->RequestId, HttpStatusCode.BadRequest, null);
-                return false;
+                if (requestMemory.RequestBlob->Headers.UnknownHeaderCount > UnknownHeaderLimit)
+                {
+                    SendError(session, requestMemory.RequestBlob->RequestId, HttpStatusCode.BadRequest, null);
+                    return false;
+                }
             }
             return true;
         }
@@ -684,16 +737,31 @@ namespace System.Net
 
         internal HttpListenerContext? HandleAuthentication(HttpListenerSession session, RequestContextBase memoryBlob, out bool stoleBlob)
         {
-            if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"HandleAuthentication() memoryBlob:0x{(IntPtr)memoryBlob.RequestBlob:x}");
+            if (NetEventSource.Log.IsEnabled())
+            {
+                // SAFETY: To be audited
+                unsafe
+                {
+                    NetEventSource.Info(this, $"HandleAuthentication() memoryBlob:0x{(IntPtr)memoryBlob.RequestBlob:x}");
+                }
+            }
 
             string? challenge = null;
             stoleBlob = false;
 
             // Some things we need right away.  Lift them out now while it's convenient.
-            string? authorizationHeader = Interop.HttpApi.GetKnownHeader(memoryBlob.RequestBlob, (int)HttpRequestHeader.Authorization);
-            ulong connectionId = memoryBlob.RequestBlob->ConnectionId;
-            ulong requestId = memoryBlob.RequestBlob->RequestId;
-            bool isSecureConnection = memoryBlob.RequestBlob->pSslInfo != null;
+            string? authorizationHeader;
+            ulong connectionId;
+            ulong requestId;
+            bool isSecureConnection;
+            // SAFETY: To be audited
+            unsafe
+            {
+                authorizationHeader = Interop.HttpApi.GetKnownHeader(memoryBlob.RequestBlob, (int)HttpRequestHeader.Authorization);
+                connectionId = memoryBlob.RequestBlob->ConnectionId;
+                requestId = memoryBlob.RequestBlob->RequestId;
+                isSecureConnection = memoryBlob.RequestBlob->pSslInfo != null;
+            }
 
             if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"HandleAuthentication() authorizationHeader: ({authorizationHeader})");
 
@@ -1406,10 +1474,15 @@ namespace System.Net
 
                 DisconnectAsyncResult result = new DisconnectAsyncResult(session, connectionId);
 
-                uint statusCode = Interop.HttpApi.HttpWaitForDisconnect(
-                    session.RequestQueueHandle,
-                    connectionId,
-                    result.NativeOverlapped);
+                uint statusCode;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    statusCode = Interop.HttpApi.HttpWaitForDisconnect(
+                        session.RequestQueueHandle,
+                        connectionId,
+                        result.NativeOverlapped);
+                }
 
                 if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(session.Listener, "Call to Interop.HttpApi.HttpWaitForDisconnect returned:" + statusCode);
 
@@ -1430,7 +1503,11 @@ namespace System.Net
                 if (statusCode == Interop.HttpApi.ERROR_SUCCESS && HttpListener.SkipIOCPCallbackOnSuccess)
                 {
                     // IO operation completed synchronously - callback won't be called to signal completion.
-                    result.IOCompleted(result.NativeOverlapped);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        result.IOCompleted(result.NativeOverlapped);
+                    }
                 }
             }
             catch (Win32Exception exception)
@@ -1454,14 +1531,22 @@ namespace System.Net
             byte[] byteReason = Encoding.Default.GetBytes(statusDescription!);
             fixed (byte* pReason = byteReason)
             {
-                httpResponse.pReason = (sbyte*)pReason;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    httpResponse.pReason = (sbyte*)pReason;
+                }
                 httpResponse.ReasonLength = (ushort)byteReason.Length;
 
                 ReadOnlySpan<byte> byteContentLength = "0"u8;
                 fixed (byte* pContentLength = byteContentLength)
                 {
-                    (&httpResponse.Headers.KnownHeaders)[(int)HttpResponseHeader.ContentLength].pRawValue = (sbyte*)pContentLength;
-                    (&httpResponse.Headers.KnownHeaders)[(int)HttpResponseHeader.ContentLength].RawValueLength = (ushort)byteContentLength.Length;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        (&httpResponse.Headers.KnownHeaders)[(int)HttpResponseHeader.ContentLength].pRawValue = (sbyte*)pContentLength;
+                        (&httpResponse.Headers.KnownHeaders)[(int)HttpResponseHeader.ContentLength].RawValueLength = (ushort)byteContentLength.Length;
+                    }
 
                     httpResponse.Headers.UnknownHeaderCount = checked((ushort)(challenges == null ? 0 : challenges.Count));
                     GCHandle[]? challengeHandles = null;
@@ -1479,7 +1564,11 @@ namespace System.Net
                         if (httpResponse.Headers.UnknownHeaderCount > 0)
                         {
                             headersArrayHandle = GCHandle.Alloc(headersArray, GCHandleType.Pinned);
-                            httpResponse.Headers.pUnknownHeaders = (Interop.HttpApi.HTTP_UNKNOWN_HEADER*)Marshal.UnsafeAddrOfPinnedArrayElement(headersArray!, 0);
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                httpResponse.Headers.pUnknownHeaders = (Interop.HttpApi.HTTP_UNKNOWN_HEADER*)Marshal.UnsafeAddrOfPinnedArrayElement(headersArray!, 0);
+                            }
                             wwwAuthenticateHandle = GCHandle.Alloc(s_wwwAuthenticateBytes, GCHandleType.Pinned);
                             sbyte* wwwAuthenticate = (sbyte*)Marshal.UnsafeAddrOfPinnedArrayElement(s_wwwAuthenticateBytes, 0);
 
@@ -1487,36 +1576,52 @@ namespace System.Net
                             {
                                 byte[] byteChallenge = Encoding.Default.GetBytes((string)challenges![i]!);
                                 challengeHandles[i] = GCHandle.Alloc(byteChallenge, GCHandleType.Pinned);
-                                headersArray![i].pName = wwwAuthenticate;
-                                headersArray[i].NameLength = (ushort)s_wwwAuthenticateBytes.Length;
-                                headersArray[i].pRawValue = (sbyte*)Marshal.UnsafeAddrOfPinnedArrayElement(byteChallenge, 0);
+                                // SAFETY: To be audited
+                                unsafe
+                                {
+                                    headersArray![i].pName = wwwAuthenticate;
+                                    headersArray[i].NameLength = (ushort)s_wwwAuthenticateBytes.Length;
+                                    headersArray[i].pRawValue = (sbyte*)Marshal.UnsafeAddrOfPinnedArrayElement(byteChallenge, 0);
+                                }
                                 headersArray[i].RawValueLength = checked((ushort)byteChallenge.Length);
                             }
                         }
 
                         if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(session.Listener, "Calling Interop.HttpApi.HttpSendHtthttpResponse");
-                        statusCode =
-                            Interop.HttpApi.HttpSendHttpResponse(
-                                session.RequestQueueHandle,
-                                requestId,
-                                0,
-                                &httpResponse,
-                                null,
-                                &DataWritten,
-                                null,
-                                0,
-                                null,
-                                null);
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            statusCode =
+                                Interop.HttpApi.HttpSendHttpResponse(
+                                    session.RequestQueueHandle,
+                                    requestId,
+                                    0,
+                                    &httpResponse,
+                                    null,
+                                    &DataWritten,
+                                    null,
+                                    0,
+                                    null,
+                                    null);
+                        }
                     }
                     finally
                     {
                         if (headersArrayHandle.IsAllocated)
                         {
-                            headersArrayHandle.Free();
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                headersArrayHandle.Free();
+                            }
                         }
                         if (wwwAuthenticateHandle.IsAllocated)
                         {
-                            wwwAuthenticateHandle.Free();
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                wwwAuthenticateHandle.Free();
+                            }
                         }
                         if (challengeHandles != null)
                         {
@@ -1524,7 +1629,11 @@ namespace System.Net
                             {
                                 if (challengeHandles[i].IsAllocated)
                                 {
-                                    challengeHandles[i].Free();
+                                    // SAFETY: To be audited
+                                    unsafe
+                                    {
+                                        challengeHandles[i].Free();
+                                    }
                                 }
                             }
                         }
@@ -1543,7 +1652,12 @@ namespace System.Net
         private static int GetTokenOffsetFromBlob(IntPtr blob)
         {
             Debug.Assert(blob != IntPtr.Zero);
-            IntPtr tokenPointer = ((Interop.HttpApi.HTTP_REQUEST_CHANNEL_BIND_STATUS*)blob)->ChannelToken;
+            IntPtr tokenPointer;
+            // SAFETY: To be audited
+            unsafe
+            {
+                tokenPointer = ((Interop.HttpApi.HTTP_REQUEST_CHANNEL_BIND_STATUS*)blob)->ChannelToken;
+            }
 
             Debug.Assert(tokenPointer != IntPtr.Zero);
             return (int)((byte*)tokenPointer - (byte*)blob);
@@ -1552,7 +1666,11 @@ namespace System.Net
         private static int GetTokenSizeFromBlob(IntPtr blob)
         {
             Debug.Assert(blob != IntPtr.Zero);
-            return (int)((Interop.HttpApi.HTTP_REQUEST_CHANNEL_BIND_STATUS*)blob)->ChannelTokenSize;
+            // SAFETY: To be audited
+            unsafe
+            {
+                return (int)((Interop.HttpApi.HTTP_REQUEST_CHANNEL_BIND_STATUS*)blob)->ChannelTokenSize;
+            }
         }
 
         internal static ChannelBinding? GetChannelBindingFromTls(HttpListenerSession session, ulong connectionId)
@@ -1576,14 +1694,18 @@ namespace System.Net
                 {
                     // Http.sys team: ServiceName will always be null if
                     // HTTP_RECEIVE_SECURE_CHANNEL_TOKEN flag is set.
-                    statusCode = Interop.HttpApi.HttpReceiveClientCertificate(
-                        session.RequestQueueHandle,
-                        connectionId,
-                        (uint)Interop.HttpApi.HTTP_FLAGS.HTTP_RECEIVE_SECURE_CHANNEL_TOKEN,
-                        blobPtr,
-                        (uint)size,
-                        &bytesReceived,
-                        null);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        statusCode = Interop.HttpApi.HttpReceiveClientCertificate(
+                            session.RequestQueueHandle,
+                            connectionId,
+                            (uint)Interop.HttpApi.HTTP_FLAGS.HTTP_RECEIVE_SECURE_CHANNEL_TOKEN,
+                            blobPtr,
+                            (uint)size,
+                            &bytesReceived,
+                            null);
+                    }
 
                     if (statusCode == Interop.HttpApi.ERROR_SUCCESS)
                     {
@@ -1597,7 +1719,11 @@ namespace System.Net
                             token.Dispose();
                             throw new OutOfMemoryException();
                         }
-                        Marshal.Copy(blob, tokenOffset, token.DangerousGetHandle(), tokenSize);
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            Marshal.Copy(blob, tokenOffset, token.DangerousGetHandle(), tokenSize);
+                        }
                     }
                     else if (statusCode == Interop.HttpApi.ERROR_MORE_DATA)
                     {
@@ -1627,11 +1753,11 @@ namespace System.Net
 
         private sealed class DisconnectAsyncResult : IAsyncResult
         {
-            private static readonly IOCompletionCallback s_IOCallback = new IOCompletionCallback(WaitCallback);
+            private static readonly IOCompletionCallback s_IOCallback = /* SAFETY: To be audited */ unsafe(new IOCompletionCallback(WaitCallback));
 
             private readonly ulong _connectionId;
             private readonly HttpListenerSession _listenerSession;
-            private readonly NativeOverlapped* _nativeOverlapped;
+            private readonly unsafe NativeOverlapped* _nativeOverlapped;
             private OwnershipState _ownershipState;
 
             private enum OwnershipState
@@ -1642,11 +1768,15 @@ namespace System.Net
                 CleanedUp
             }
 
-            internal NativeOverlapped* NativeOverlapped
+            internal unsafe NativeOverlapped* NativeOverlapped
             {
                 get
                 {
-                    return _nativeOverlapped;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        return _nativeOverlapped;
+                    }
                 }
             }
 
@@ -1687,8 +1817,19 @@ namespace System.Net
                 _connectionId = connectionId;
 
                 // we can call the Unsafe API here, we won't ever call user code
-                _nativeOverlapped = session.RequestQueueBoundHandle.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: null);
-                if (NetEventSource.Log.IsEnabled()) NetEventSource.Info($"DisconnectAsyncResult: ThreadPoolBoundHandle.AllocateNativeOverlapped({session.RequestQueueBoundHandle}) -> {_nativeOverlapped->GetHashCode()}");
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _nativeOverlapped = session.RequestQueueBoundHandle.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: null);
+                }
+                if (NetEventSource.Log.IsEnabled())
+                {
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        NetEventSource.Info($"DisconnectAsyncResult: ThreadPoolBoundHandle.AllocateNativeOverlapped({session.RequestQueueBoundHandle}) -> {_nativeOverlapped->GetHashCode()}");
+                    }
+                }
             }
 
             internal bool StartOwningDisconnectHandling()
@@ -1717,14 +1858,22 @@ namespace System.Net
 
             internal unsafe void IOCompleted(NativeOverlapped* nativeOverlapped)
             {
-                IOCompleted(this, nativeOverlapped);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    IOCompleted(this, nativeOverlapped);
+                }
             }
 
             private static unsafe void IOCompleted(DisconnectAsyncResult asyncResult, NativeOverlapped* nativeOverlapped)
             {
                 if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(null, "_connectionId:" + asyncResult._connectionId);
 
-                asyncResult._listenerSession.RequestQueueBoundHandle.FreeNativeOverlapped(nativeOverlapped);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    asyncResult._listenerSession.RequestQueueBoundHandle.FreeNativeOverlapped(nativeOverlapped);
+                }
                 if (Interlocked.Exchange(ref asyncResult._ownershipState, OwnershipState.Disconnected) == OwnershipState.Normal)
                 {
                     asyncResult.HandleDisconnect();
@@ -1735,8 +1884,12 @@ namespace System.Net
             {
                 if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(null, $"errorCode: {errorCode}, numBytes: {numBytes}, nativeOverlapped: {(IntPtr)nativeOverlapped:x}");
                 // take the DisconnectAsyncResult object from the state
-                DisconnectAsyncResult asyncResult = (DisconnectAsyncResult)ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
-                IOCompleted(asyncResult, nativeOverlapped);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    DisconnectAsyncResult asyncResult = (DisconnectAsyncResult)ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
+                    IOCompleted(asyncResult, nativeOverlapped);
+                }
             }
 
             private void HandleDisconnect()

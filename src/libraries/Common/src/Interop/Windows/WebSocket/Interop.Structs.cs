@@ -14,9 +14,9 @@ internal static partial class Interop
         internal struct Buffer
         {
             [FieldOffset(0)]
-            internal DataBuffer Data;
+            internal unsafe DataBuffer Data;
             [FieldOffset(0)]
-            internal CloseBuffer CloseStatus;
+            internal unsafe CloseBuffer CloseStatus;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -55,8 +55,12 @@ internal static partial class Interop
                 public static HttpHeader ConvertToManaged(WEB_SOCKET_HTTP_HEADER unmanaged)
                 {
                     HttpHeader m;
-                    m.Name = Marshal.PtrToStringAnsi(unmanaged.Name, (int)unmanaged.NameLength);
-                    m.Value = Marshal.PtrToStringAnsi(unmanaged.Value, (int)unmanaged.ValueLength);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        m.Name = Marshal.PtrToStringAnsi(unmanaged.Name, (int)unmanaged.NameLength);
+                        m.Value = Marshal.PtrToStringAnsi(unmanaged.Value, (int)unmanaged.ValueLength);
+                    }
                     return m;
                 }
 
@@ -72,8 +76,12 @@ internal static partial class Interop
 
                 public static void Free(WEB_SOCKET_HTTP_HEADER n)
                 {
-                    Marshal.FreeCoTaskMem(n.Name);
-                    Marshal.FreeCoTaskMem(n.Value);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        Marshal.FreeCoTaskMem(n.Name);
+                        Marshal.FreeCoTaskMem(n.Value);
+                    }
                 }
             }
         }

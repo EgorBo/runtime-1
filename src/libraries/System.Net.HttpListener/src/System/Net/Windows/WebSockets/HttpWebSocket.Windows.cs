@@ -137,13 +137,17 @@ namespace System.Net.WebSockets
             return webSocketContext;
         }
 
-        private static unsafe ulong SendWebSocketHeaders(HttpListenerResponse response)
+        private static ulong SendWebSocketHeaders(HttpListenerResponse response)
         {
-            return response.SendHeaders(null, null,
-                Interop.HttpApi.HTTP_FLAGS.HTTP_SEND_RESPONSE_FLAG_OPAQUE |
-                Interop.HttpApi.HTTP_FLAGS.HTTP_SEND_RESPONSE_FLAG_MORE_DATA |
-                Interop.HttpApi.HTTP_FLAGS.HTTP_SEND_RESPONSE_FLAG_BUFFER_DATA,
-                true);
+            // SAFETY: To be audited
+            unsafe
+            {
+                return response.SendHeaders(null, null,
+                    Interop.HttpApi.HTTP_FLAGS.HTTP_SEND_RESPONSE_FLAG_OPAQUE |
+                    Interop.HttpApi.HTTP_FLAGS.HTTP_SEND_RESPONSE_FLAG_MORE_DATA |
+                    Interop.HttpApi.HTTP_FLAGS.HTTP_SEND_RESPONSE_FLAG_BUFFER_DATA,
+                    true);
+            }
         }
 
         internal static void ValidateInnerStream(Stream innerStream)

@@ -23,7 +23,12 @@ internal static partial class Interop
 
         private static bool InitHttpApi(HTTPAPI_VERSION version)
         {
-            uint statusCode = HttpInitialize(version, (uint)HTTP_FLAGS.HTTP_INITIALIZE_SERVER, IntPtr.Zero);
+            uint statusCode;
+            // SAFETY: To be audited
+            unsafe
+            {
+                statusCode = HttpInitialize(version, (uint)HTTP_FLAGS.HTTP_INITIALIZE_SERVER, IntPtr.Zero);
+            }
             return statusCode == ERROR_SUCCESS;
         }
 
@@ -42,20 +47,20 @@ internal static partial class Interop
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_RESPONSE_INFO
+        internal struct HTTP_RESPONSE_INFO
         {
             internal HTTP_RESPONSE_INFO_TYPE Type;
             internal uint Length;
-            internal void* pInfo;
+            internal unsafe void* pInfo;
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_RESPONSE_HEADERS
+        internal struct HTTP_RESPONSE_HEADERS
         {
             internal ushort UnknownHeaderCount;
-            internal HTTP_UNKNOWN_HEADER* pUnknownHeaders;
+            internal unsafe HTTP_UNKNOWN_HEADER* pUnknownHeaders;
             internal ushort TrailerCount;
-            internal HTTP_UNKNOWN_HEADER* pTrailers;
+            internal unsafe HTTP_UNKNOWN_HEADER* pTrailers;
             internal HTTP_KNOWN_HEADER KnownHeaders;
             internal HTTP_KNOWN_HEADER KnownHeaders_02;
             internal HTTP_KNOWN_HEADER KnownHeaders_03;
@@ -89,19 +94,19 @@ internal static partial class Interop
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_KNOWN_HEADER
+        internal struct HTTP_KNOWN_HEADER
         {
             internal ushort RawValueLength;
-            internal sbyte* pRawValue;
+            internal unsafe sbyte* pRawValue;
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_UNKNOWN_HEADER
+        internal struct HTTP_UNKNOWN_HEADER
         {
             internal ushort NameLength;
             internal ushort RawValueLength;
-            internal sbyte* pName;
-            internal sbyte* pRawValue;
+            internal unsafe sbyte* pName;
+            internal unsafe sbyte* pRawValue;
         }
 
         internal enum HTTP_DATA_CHUNK_TYPE : int
@@ -113,27 +118,27 @@ internal static partial class Interop
         }
 
         [StructLayout(LayoutKind.Sequential, Size = 32)]
-        internal unsafe struct HTTP_DATA_CHUNK
+        internal struct HTTP_DATA_CHUNK
         {
-            internal HTTP_DATA_CHUNK_TYPE DataChunkType;
-            internal uint p0;
-            internal byte* pBuffer;
-            internal uint BufferLength;
+            internal unsafe HTTP_DATA_CHUNK_TYPE DataChunkType;
+            internal unsafe uint p0;
+            internal unsafe byte* pBuffer;
+            internal unsafe uint BufferLength;
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_RESPONSE
+        internal struct HTTP_RESPONSE
         {
             internal uint Flags;
             internal HTTP_VERSION Version;
             internal ushort StatusCode;
             internal ushort ReasonLength;
-            internal sbyte* pReason;
+            internal unsafe sbyte* pReason;
             internal HTTP_RESPONSE_HEADERS Headers;
             internal ushort EntityChunkCount;
-            internal HTTP_DATA_CHUNK* pEntityChunks;
+            internal unsafe HTTP_DATA_CHUNK* pEntityChunks;
             internal ushort ResponseInfoCount;
-            internal HTTP_RESPONSE_INFO* pResponseInfo;
+            internal unsafe HTTP_RESPONSE_INFO* pResponseInfo;
         }
 
         internal enum HTTP_VERB : int
@@ -182,19 +187,19 @@ internal static partial class Interop
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_TRANSPORT_ADDRESS
+        internal struct HTTP_TRANSPORT_ADDRESS
         {
-            internal SOCKADDR* pRemoteAddress;
-            internal SOCKADDR* pLocalAddress;
+            internal unsafe SOCKADDR* pRemoteAddress;
+            internal unsafe SOCKADDR* pLocalAddress;
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_REQUEST_HEADERS
+        internal struct HTTP_REQUEST_HEADERS
         {
             internal ushort UnknownHeaderCount;
-            internal HTTP_UNKNOWN_HEADER* pUnknownHeaders;
+            internal unsafe HTTP_UNKNOWN_HEADER* pUnknownHeaders;
             internal ushort TrailerCount;
-            internal HTTP_UNKNOWN_HEADER* pTrailers;
+            internal unsafe HTTP_UNKNOWN_HEADER* pTrailers;
             internal HTTP_KNOWN_HEADER KnownHeaders;
             internal HTTP_KNOWN_HEADER KnownHeaders_02;
             internal HTTP_KNOWN_HEADER KnownHeaders_03;
@@ -239,30 +244,30 @@ internal static partial class Interop
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_SSL_CLIENT_CERT_INFO
+        internal struct HTTP_SSL_CLIENT_CERT_INFO
         {
             internal uint CertFlags;
             internal uint CertEncodedSize;
-            internal byte* pCertEncoded;
-            internal void* Token;
+            internal unsafe byte* pCertEncoded;
+            internal unsafe void* Token;
             internal byte CertDeniedByMapper;
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_SSL_INFO
+        internal struct HTTP_SSL_INFO
         {
             internal ushort ServerCertKeySize;
             internal ushort ConnectionKeySize;
             internal uint ServerCertIssuerSize;
             internal uint ServerCertSubjectSize;
-            internal sbyte* pServerCertIssuer;
-            internal sbyte* pServerCertSubject;
-            internal HTTP_SSL_CLIENT_CERT_INFO* pClientCertInfo;
+            internal unsafe sbyte* pServerCertIssuer;
+            internal unsafe sbyte* pServerCertSubject;
+            internal unsafe HTTP_SSL_CLIENT_CERT_INFO* pClientCertInfo;
             internal uint SslClientCertNegotiated;
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_REQUEST
+        internal struct HTTP_REQUEST
         {
             internal uint Flags;
             internal ulong ConnectionId;
@@ -272,29 +277,29 @@ internal static partial class Interop
             internal HTTP_VERB Verb;
             internal ushort UnknownVerbLength;
             internal ushort RawUrlLength;
-            internal sbyte* pUnknownVerb;
-            internal sbyte* pRawUrl;
+            internal unsafe sbyte* pUnknownVerb;
+            internal unsafe sbyte* pRawUrl;
             internal HTTP_COOKED_URL CookedUrl;
             internal HTTP_TRANSPORT_ADDRESS Address;
             internal HTTP_REQUEST_HEADERS Headers;
             internal ulong BytesReceived;
             internal ushort EntityChunkCount;
-            internal HTTP_DATA_CHUNK* pEntityChunks;
+            internal unsafe HTTP_DATA_CHUNK* pEntityChunks;
             internal ulong RawConnectionId;
-            internal HTTP_SSL_INFO* pSslInfo;
+            internal unsafe HTTP_SSL_INFO* pSslInfo;
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        internal unsafe struct HTTP_COOKED_URL
+        internal struct HTTP_COOKED_URL
         {
             internal ushort FullUrlLength;
             internal ushort HostLength;
             internal ushort AbsPathLength;
             internal ushort QueryStringLength;
-            internal ushort* pFullUrl;
-            internal ushort* pHost;
-            internal ushort* pAbsPath;
-            internal ushort* pQueryString;
+            internal unsafe ushort* pFullUrl;
+            internal unsafe ushort* pHost;
+            internal unsafe ushort* pAbsPath;
+            internal unsafe ushort* pQueryString;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -457,7 +462,7 @@ internal static partial class Interop
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true)]
-        internal static partial uint HttpInitialize(HTTPAPI_VERSION version, uint flags, IntPtr pReserved);
+        internal static unsafe partial uint HttpInitialize(HTTPAPI_VERSION version, uint flags, IntPtr pReserved);
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true)]
@@ -473,7 +478,7 @@ internal static partial class Interop
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true)]
-        internal static partial uint HttpCloseUrlGroup(ulong urlGroupId);
+        internal static unsafe partial uint HttpCloseUrlGroup(ulong urlGroupId);
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
@@ -482,11 +487,11 @@ internal static partial class Interop
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-        internal static partial uint HttpAddUrlToUrlGroup(ulong urlGroupId, string pFullyQualifiedUrl, ulong context, uint pReserved);
+        internal static unsafe partial uint HttpAddUrlToUrlGroup(ulong urlGroupId, string pFullyQualifiedUrl, ulong context, uint pReserved);
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-        internal static partial uint HttpRemoveUrlFromUrlGroup(ulong urlGroupId, string pFullyQualifiedUrl, uint flags);
+        internal static unsafe partial uint HttpRemoveUrlFromUrlGroup(ulong urlGroupId, string pFullyQualifiedUrl, uint flags);
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true)]
@@ -510,15 +515,15 @@ internal static partial class Interop
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true)]
-        internal static partial uint HttpCloseRequestQueue(IntPtr pReqQueueHandle);
+        internal static unsafe partial uint HttpCloseRequestQueue(IntPtr pReqQueueHandle);
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true)]
-        internal static partial uint HttpCancelHttpRequest(SafeHandle requestQueueHandle, ulong requestId, IntPtr pOverlapped);
+        internal static unsafe partial uint HttpCancelHttpRequest(SafeHandle requestQueueHandle, ulong requestId, IntPtr pOverlapped);
 
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.HttpApi, SetLastError = true)]
-        internal static partial uint HttpCloseServerSession(ulong serverSessionId);
+        internal static unsafe partial uint HttpCloseServerSession(ulong serverSessionId);
 
         internal sealed class SafeLocalFreeChannelBinding : ChannelBinding
         {
@@ -541,7 +546,11 @@ internal static partial class Interop
 
             protected override bool ReleaseHandle()
             {
-                Marshal.FreeHGlobal(handle);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    Marshal.FreeHGlobal(handle);
+                }
                 return true;
             }
         }
@@ -683,19 +692,23 @@ internal static partial class Interop
         {
             string? header = null;
 
-            HTTP_KNOWN_HEADER* pKnownHeader = (&request->Headers.KnownHeaders) + headerIndex;
-
-            if (NetEventSource.Log.IsEnabled())
+            // SAFETY: To be audited
+            unsafe
             {
-                NetEventSource.Info(null, $"HttpApi::GetKnownHeader() pKnownHeader:0x{(IntPtr)pKnownHeader}");
-                NetEventSource.Info(null, $"HttpApi::GetKnownHeader() pRawValue:0x{(IntPtr)pKnownHeader->pRawValue} RawValueLength:{pKnownHeader->RawValueLength}");
-            }
+                HTTP_KNOWN_HEADER* pKnownHeader = (&request->Headers.KnownHeaders) + headerIndex;
 
-            // For known headers, when header value is empty, RawValueLength will be 0 and
-            // pRawValue will point to empty string
-            if (pKnownHeader->pRawValue != null)
-            {
-                header = new string(pKnownHeader->pRawValue + fixup, 0, pKnownHeader->RawValueLength);
+                if (NetEventSource.Log.IsEnabled())
+                {
+                    NetEventSource.Info(null, $"HttpApi::GetKnownHeader() pKnownHeader:0x{(IntPtr)pKnownHeader}");
+                    NetEventSource.Info(null, $"HttpApi::GetKnownHeader() pRawValue:0x{(IntPtr)pKnownHeader->pRawValue} RawValueLength:{pKnownHeader->RawValueLength}");
+                }
+
+                // For known headers, when header value is empty, RawValueLength will be 0 and
+                // pRawValue will point to empty string
+                if (pKnownHeader->pRawValue != null)
+                {
+                    header = new string(pKnownHeader->pRawValue + fixup, 0, pKnownHeader->RawValueLength);
+                }
             }
 
             return header;
@@ -703,20 +716,28 @@ internal static partial class Interop
 
         internal static unsafe string? GetKnownHeader(HTTP_REQUEST* request, int headerIndex)
         {
-            return GetKnownHeader(request, 0, headerIndex);
+            // SAFETY: To be audited
+            unsafe
+            {
+                return GetKnownHeader(request, 0, headerIndex);
+            }
         }
 
         private static unsafe string? GetVerb(HTTP_REQUEST* request, long fixup)
         {
             string? verb = null;
 
-            if ((int)request->Verb > (int)HTTP_VERB.HttpVerbUnknown && (int)request->Verb < (int)HTTP_VERB.HttpVerbMaximum)
+            // SAFETY: To be audited
+            unsafe
             {
-                verb = HttpVerbs[(int)request->Verb];
-            }
-            else if (request->Verb == HTTP_VERB.HttpVerbUnknown && request->pUnknownVerb != null)
-            {
-                verb = new string(request->pUnknownVerb + fixup, 0, request->UnknownVerbLength);
+                if ((int)request->Verb > (int)HTTP_VERB.HttpVerbUnknown && (int)request->Verb < (int)HTTP_VERB.HttpVerbMaximum)
+                {
+                    verb = HttpVerbs[(int)request->Verb];
+                }
+                else if (request->Verb == HTTP_VERB.HttpVerbUnknown && request->pUnknownVerb != null)
+                {
+                    verb = new string(request->pUnknownVerb + fixup, 0, request->UnknownVerbLength);
+                }
             }
 
             return verb;
@@ -724,17 +745,25 @@ internal static partial class Interop
 
         internal static unsafe string? GetVerb(HTTP_REQUEST* request)
         {
-            return GetVerb(request, 0);
+            // SAFETY: To be audited
+            unsafe
+            {
+                return GetVerb(request, 0);
+            }
         }
 
-        internal static unsafe string? GetVerb(IntPtr memoryBlob, IntPtr originalAddress)
+        internal static string? GetVerb(IntPtr memoryBlob, IntPtr originalAddress)
         {
-            return GetVerb((HTTP_REQUEST*)memoryBlob.ToPointer(), (byte*)memoryBlob - (byte*)originalAddress);
+            // SAFETY: To be audited
+            unsafe
+            {
+                return GetVerb((HTTP_REQUEST*)memoryBlob.ToPointer(), (byte*)memoryBlob - (byte*)originalAddress);
+            }
         }
 
         // Server API
 
-        internal static unsafe WebHeaderCollection GetHeaders(IntPtr memoryBlob, IntPtr originalAddress)
+        internal static WebHeaderCollection GetHeaders(IntPtr memoryBlob, IntPtr originalAddress)
         {
             // Return value.
             WebHeaderCollection headerCollection = new WebHeaderCollection();
@@ -744,41 +773,50 @@ internal static partial class Interop
             int index;
 
             // unknown headers
-            if (request->Headers.UnknownHeaderCount != 0)
-            {
-                HTTP_UNKNOWN_HEADER* pUnknownHeader = (HTTP_UNKNOWN_HEADER*)(fixup + (byte*)request->Headers.pUnknownHeaders);
-                for (index = 0; index < request->Headers.UnknownHeaderCount; index++)
-                {
-                    // For unknown headers, when header value is empty, RawValueLength will be 0 and
-                    // pRawValue will be null.
-                    if (pUnknownHeader->pName != null && pUnknownHeader->NameLength > 0)
-                    {
-                        string headerName = new string(pUnknownHeader->pName + fixup, 0, pUnknownHeader->NameLength);
-                        string headerValue;
-                        if (pUnknownHeader->pRawValue != null && pUnknownHeader->RawValueLength > 0)
-                        {
-                            headerValue = new string(pUnknownHeader->pRawValue + fixup, 0, pUnknownHeader->RawValueLength);
-                        }
-                        else
-                        {
-                            headerValue = string.Empty;
-                        }
-                        headerCollection.Add(headerName, headerValue);
-                    }
-                    pUnknownHeader++;
-                }
-            }
 
             // known headers
-            HTTP_KNOWN_HEADER* pKnownHeader = &request->Headers.KnownHeaders;
+            HTTP_KNOWN_HEADER* pKnownHeader;
+            // SAFETY: To be audited
+            unsafe
+            {
+                if (request->Headers.UnknownHeaderCount != 0)
+                {
+                    HTTP_UNKNOWN_HEADER* pUnknownHeader = (HTTP_UNKNOWN_HEADER*)(fixup + (byte*)request->Headers.pUnknownHeaders);
+                    for (index = 0; index < request->Headers.UnknownHeaderCount; index++)
+                    {
+                        // For unknown headers, when header value is empty, RawValueLength will be 0 and
+                        // pRawValue will be null.
+                        if (pUnknownHeader->pName != null && pUnknownHeader->NameLength > 0)
+                        {
+                            string headerName = new string(pUnknownHeader->pName + fixup, 0, pUnknownHeader->NameLength);
+                            string headerValue;
+                            if (pUnknownHeader->pRawValue != null && pUnknownHeader->RawValueLength > 0)
+                            {
+                                headerValue = new string(pUnknownHeader->pRawValue + fixup, 0, pUnknownHeader->RawValueLength);
+                            }
+                            else
+                            {
+                                headerValue = string.Empty;
+                            }
+                            headerCollection.Add(headerName, headerValue);
+                        }
+                        pUnknownHeader++;
+                    }
+                }
+                pKnownHeader = &request->Headers.KnownHeaders;
+            }
             for (index = 0; index < HttpHeaderRequestMaximum; index++)
             {
                 // For known headers, when header value is empty, RawValueLength will be 0 and
                 // pRawValue will point to empty string ("\0")
-                if (pKnownHeader->pRawValue != null)
+                // SAFETY: To be audited
+                unsafe
                 {
-                    string headerValue = new string(pKnownHeader->pRawValue + fixup, 0, pKnownHeader->RawValueLength);
-                    headerCollection.Add(HTTP_REQUEST_HEADER_ID.ToString(index), headerValue);
+                    if (pKnownHeader->pRawValue != null)
+                    {
+                        string headerValue = new string(pKnownHeader->pRawValue + fixup, 0, pKnownHeader->RawValueLength);
+                        headerCollection.Add(HTTP_REQUEST_HEADER_ID.ToString(index), headerValue);
+                    }
                 }
                 pKnownHeader++;
             }
@@ -786,7 +824,7 @@ internal static partial class Interop
             return headerCollection;
         }
 
-        internal static unsafe uint GetChunks(IntPtr memoryBlob, IntPtr originalAddress, ref int dataChunkIndex, ref uint dataChunkOffset, byte[] buffer, int offset, int size)
+        internal static uint GetChunks(IntPtr memoryBlob, IntPtr originalAddress, ref int dataChunkIndex, ref uint dataChunkOffset, byte[] buffer, int offset, int size)
         {
             // Return value.
             uint dataRead = 0;
@@ -794,72 +832,89 @@ internal static partial class Interop
             HTTP_REQUEST* request = (HTTP_REQUEST*)pMemoryBlob;
             long fixup = pMemoryBlob - (byte*)originalAddress;
 
-            if (request->EntityChunkCount > 0 && dataChunkIndex < request->EntityChunkCount && dataChunkIndex != -1)
+            // SAFETY: To be audited
+            unsafe
             {
-                HTTP_DATA_CHUNK* pDataChunk = (HTTP_DATA_CHUNK*)(fixup + (byte*)&request->pEntityChunks[dataChunkIndex]);
-
-                fixed (byte* pReadBuffer = buffer)
+                if (request->EntityChunkCount > 0 && dataChunkIndex < request->EntityChunkCount && dataChunkIndex != -1)
                 {
-                    byte* pTo = &pReadBuffer[offset];
+                    HTTP_DATA_CHUNK* pDataChunk = (HTTP_DATA_CHUNK*)(fixup + (byte*)&request->pEntityChunks[dataChunkIndex]);
 
-                    while (dataChunkIndex < request->EntityChunkCount && dataRead < size)
+                    fixed (byte* pReadBuffer = buffer)
                     {
-                        if (dataChunkOffset >= pDataChunk->BufferLength)
-                        {
-                            dataChunkOffset = 0;
-                            dataChunkIndex++;
-                            pDataChunk++;
-                        }
-                        else
-                        {
-                            byte* pFrom = pDataChunk->pBuffer + dataChunkOffset + fixup;
+                        byte* pTo = &pReadBuffer[offset];
 
-                            uint bytesToRead = pDataChunk->BufferLength - (uint)dataChunkOffset;
-                            if (bytesToRead > (uint)size)
+                        while (dataChunkIndex < request->EntityChunkCount && dataRead < size)
+                        {
+                            if (dataChunkOffset >= pDataChunk->BufferLength)
                             {
-                                bytesToRead = (uint)size;
+                                dataChunkOffset = 0;
+                                dataChunkIndex++;
+                                pDataChunk++;
                             }
-                            for (uint i = 0; i < bytesToRead; i++)
+                            else
                             {
-                                *(pTo++) = *(pFrom++);
+                                byte* pFrom = pDataChunk->pBuffer + dataChunkOffset + fixup;
+
+                                uint bytesToRead = pDataChunk->BufferLength - (uint)dataChunkOffset;
+                                if (bytesToRead > (uint)size)
+                                {
+                                    bytesToRead = (uint)size;
+                                }
+                                for (uint i = 0; i < bytesToRead; i++)
+                                {
+                                    *(pTo++) = *(pFrom++);
+                                }
+                                dataRead += bytesToRead;
+                                dataChunkOffset += bytesToRead;
                             }
-                            dataRead += bytesToRead;
-                            dataChunkOffset += bytesToRead;
                         }
                     }
                 }
             }
             //we're finished.
-            if (dataChunkIndex == request->EntityChunkCount)
+            // SAFETY: To be audited
+            unsafe
             {
-                dataChunkIndex = -1;
+                if (dataChunkIndex == request->EntityChunkCount)
+                {
+                    dataChunkIndex = -1;
+                }
             }
 
             return dataRead;
         }
 
-        internal static unsafe HTTP_VERB GetKnownVerb(IntPtr memoryBlob, IntPtr originalAddress)
+        internal static HTTP_VERB GetKnownVerb(IntPtr memoryBlob, IntPtr originalAddress)
         {
             // Return value.
             HTTP_VERB verb = HTTP_VERB.HttpVerbUnknown;
 
             HTTP_REQUEST* request = (HTTP_REQUEST*)memoryBlob.ToPointer();
-            if ((int)request->Verb > (int)HTTP_VERB.HttpVerbUnparsed && (int)request->Verb < (int)HTTP_VERB.HttpVerbMaximum)
+            // SAFETY: To be audited
+            unsafe
             {
-                verb = request->Verb;
+                if ((int)request->Verb > (int)HTTP_VERB.HttpVerbUnparsed && (int)request->Verb < (int)HTTP_VERB.HttpVerbMaximum)
+                {
+                    verb = request->Verb;
+                }
             }
 
             return verb;
         }
 
-        internal static unsafe IPEndPoint? GetRemoteEndPoint(IntPtr memoryBlob, IntPtr originalAddress)
+        internal static IPEndPoint? GetRemoteEndPoint(IntPtr memoryBlob, IntPtr originalAddress)
         {
             SocketAddress? v4address = new SocketAddress(AddressFamily.InterNetwork, IPv4AddressSize);
             SocketAddress? v6address = new SocketAddress(AddressFamily.InterNetworkV6, IPv6AddressSize);
 
             byte* pMemoryBlob = (byte*)memoryBlob;
             HTTP_REQUEST* request = (HTTP_REQUEST*)pMemoryBlob;
-            IntPtr address = request->Address.pRemoteAddress != null ? (IntPtr)(pMemoryBlob - (byte*)originalAddress + (byte*)request->Address.pRemoteAddress) : IntPtr.Zero;
+            IntPtr address;
+            // SAFETY: To be audited
+            unsafe
+            {
+                address = request->Address.pRemoteAddress != null ? (IntPtr)(pMemoryBlob - (byte*)originalAddress + (byte*)request->Address.pRemoteAddress) : IntPtr.Zero;
+            }
             CopyOutAddress(address, ref v4address, ref v6address);
 
             IPEndPoint? endpoint = null;
@@ -875,14 +930,19 @@ internal static partial class Interop
             return endpoint;
         }
 
-        internal static unsafe IPEndPoint? GetLocalEndPoint(IntPtr memoryBlob, IntPtr originalAddress)
+        internal static IPEndPoint? GetLocalEndPoint(IntPtr memoryBlob, IntPtr originalAddress)
         {
             SocketAddress? v4address = new SocketAddress(AddressFamily.InterNetwork, IPv4AddressSize);
             SocketAddress? v6address = new SocketAddress(AddressFamily.InterNetworkV6, IPv6AddressSize);
 
             byte* pMemoryBlob = (byte*)memoryBlob;
             HTTP_REQUEST* request = (HTTP_REQUEST*)pMemoryBlob;
-            IntPtr address = request->Address.pLocalAddress != null ? (IntPtr)(pMemoryBlob - (byte*)originalAddress + (byte*)request->Address.pLocalAddress) : IntPtr.Zero;
+            IntPtr address;
+            // SAFETY: To be audited
+            unsafe
+            {
+                address = request->Address.pLocalAddress != null ? (IntPtr)(pMemoryBlob - (byte*)originalAddress + (byte*)request->Address.pLocalAddress) : IntPtr.Zero;
+            }
             CopyOutAddress(address, ref v4address, ref v6address);
 
             IPEndPoint? endpoint = null;
@@ -898,17 +958,26 @@ internal static partial class Interop
             return endpoint;
         }
 
-        private static unsafe void CopyOutAddress(IntPtr address, ref SocketAddress? v4address, ref SocketAddress? v6address)
+        private static void CopyOutAddress(IntPtr address, ref SocketAddress? v4address, ref SocketAddress? v6address)
         {
             if (address != IntPtr.Zero)
             {
-                ushort addressFamily = *((ushort*)address);
+                ushort addressFamily;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    addressFamily = *((ushort*)address);
+                }
                 if (addressFamily == (ushort)AddressFamily.InterNetwork)
                 {
                     v6address = null;
                     for (int index = 2; index < IPv4AddressSize; index++)
                     {
-                        v4address![index] = ((byte*)address)[index];
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            v4address![index] = ((byte*)address)[index];
+                        }
                     }
                     return;
                 }
@@ -917,7 +986,11 @@ internal static partial class Interop
                     v4address = null;
                     for (int index = 2; index < IPv6AddressSize; index++)
                     {
-                        v6address![index] = ((byte*)address)[index];
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            v6address![index] = ((byte*)address)[index];
+                        }
                     }
                     return;
                 }

@@ -11,7 +11,7 @@ internal static partial class Interop
     {
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.WebSocket)]
-        internal static partial void WebSocketCompleteAction(
+        internal static unsafe partial void WebSocketCompleteAction(
             SafeHandle webSocketHandle,
             IntPtr actionContext,
             uint bytesTransferred);

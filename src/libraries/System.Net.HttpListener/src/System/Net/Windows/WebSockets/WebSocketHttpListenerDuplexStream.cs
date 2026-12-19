@@ -189,7 +189,7 @@ namespace System.Net.WebSockets
         // return value indicates sync vs async completion
         // false: sync completion
         // true: async completion or error
-        private unsafe bool ReadAsyncFast(HttpListenerAsyncEventArgs eventArgs)
+        private bool ReadAsyncFast(HttpListenerAsyncEventArgs eventArgs)
         {
             eventArgs.StartOperationCommon(_inputStream.InternalHttpContext.RequestQueueBoundHandle);
             eventArgs.StartOperationReceive();
@@ -241,15 +241,20 @@ namespace System.Net.WebSockets
 
                 uint flags = 0;
                 uint bytesReturned = 0;
-                uint statusCode =
-                    Interop.HttpApi.HttpReceiveRequestEntityBody(
-                        _inputStream.InternalHttpContext.RequestQueueHandle,
-                        _inputStream.InternalHttpContext.RequestId,
-                        flags,
-                        (byte*)_webSocket!.InternalBuffer.ToIntPtr(eventArgs.Offset),
-                        (uint)eventArgs.Count,
-                        out bytesReturned,
-                        eventArgs.NativeOverlapped);
+                uint statusCode;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    statusCode =
+                        Interop.HttpApi.HttpReceiveRequestEntityBody(
+                            _inputStream.InternalHttpContext.RequestQueueHandle,
+                            _inputStream.InternalHttpContext.RequestId,
+                            flags,
+                            (byte*)_webSocket!.InternalBuffer.ToIntPtr(eventArgs.Offset),
+                            (uint)eventArgs.Count,
+                            out bytesReturned,
+                            eventArgs.NativeOverlapped);
+                }
 
                 if (statusCode != Interop.HttpApi.ERROR_SUCCESS &&
                     statusCode != Interop.HttpApi.ERROR_IO_PENDING &&
@@ -436,7 +441,7 @@ namespace System.Net.WebSockets
         // return value indicates sync vs async completion
         // false: sync completion
         // true: async completion or with error
-        private unsafe bool WriteAsyncFast(HttpListenerAsyncEventArgs eventArgs)
+        private bool WriteAsyncFast(HttpListenerAsyncEventArgs eventArgs)
         {
             Interop.HttpApi.HTTP_FLAGS flags = Interop.HttpApi.HTTP_FLAGS.NONE;
 
@@ -468,18 +473,22 @@ namespace System.Net.WebSockets
                 }
 
                 uint bytesSent;
-                statusCode =
-                    Interop.HttpApi.HttpSendResponseEntityBody(
-                        _outputStream.InternalHttpContext.RequestQueueHandle,
-                        _outputStream.InternalHttpContext.RequestId,
-                        (uint)flags,
-                        eventArgs.EntityChunkCount,
-                        (Interop.HttpApi.HTTP_DATA_CHUNK*)eventArgs.EntityChunks,
-                        &bytesSent,
-                        null,
-                        0,
-                        eventArgs.NativeOverlapped,
-                        null);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    statusCode =
+                        Interop.HttpApi.HttpSendResponseEntityBody(
+                            _outputStream.InternalHttpContext.RequestQueueHandle,
+                            _outputStream.InternalHttpContext.RequestId,
+                            (uint)flags,
+                            eventArgs.EntityChunkCount,
+                            (Interop.HttpApi.HTTP_DATA_CHUNK*)eventArgs.EntityChunks,
+                            &bytesSent,
+                            null,
+                            0,
+                            eventArgs.NativeOverlapped,
+                            null);
+                }
 
                 if (statusCode != Interop.HttpApi.ERROR_SUCCESS &&
                     statusCode != Interop.HttpApi.ERROR_IO_PENDING)
@@ -835,7 +844,11 @@ namespace System.Net.WebSockets
 #if DEBUG
                     Debug.Assert(Interlocked.Increment(ref _nativeOverlappedUsed) == 1, "NativeOverlapped reused.");
 #endif
-                    return _ptrNativeOverlapped;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        return _ptrNativeOverlapped;
+                    }
                 }
             }
 
@@ -897,33 +910,45 @@ namespace System.Net.WebSockets
                 GC.SuppressFinalize(this);
             }
 
-            private unsafe void InitializeOverlapped(ThreadPoolBoundHandle boundHandle)
+            private void InitializeOverlapped(ThreadPoolBoundHandle boundHandle)
             {
 #if DEBUG
                 DebugRefCountAllocNativeOverlapped();
 #endif
                 _boundHandle = boundHandle;
-                _ptrNativeOverlapped = boundHandle.AllocateNativeOverlapped(CompletionPortCallback, null, null);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _ptrNativeOverlapped = boundHandle.AllocateNativeOverlapped(CompletionPortCallback, null, null);
+                }
             }
 
             // Method to clean up any existing Overlapped object and related state variables.
-            private unsafe void FreeOverlapped(bool checkForShutdown)
+            private void FreeOverlapped(bool checkForShutdown)
             {
                 if (!checkForShutdown || !Environment.HasShutdownStarted)
                 {
                     // Free the overlapped object
-                    if (_ptrNativeOverlapped != null)
+                    // SAFETY: To be audited
+                    unsafe
                     {
+                        if (_ptrNativeOverlapped != null)
+                        {
 #if DEBUG
-                        DebugRefCountReleaseNativeOverlapped();
+                            DebugRefCountReleaseNativeOverlapped();
 #endif
-                        _boundHandle!.FreeNativeOverlapped(_ptrNativeOverlapped);
-                        _ptrNativeOverlapped = null;
+                            _boundHandle!.FreeNativeOverlapped(_ptrNativeOverlapped);
+                            _ptrNativeOverlapped = null;
+                        }
                     }
 
                     if (_dataChunksGCHandle.IsAllocated)
                     {
-                        _dataChunksGCHandle.Free();
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            _dataChunksGCHandle.Free();
+                        }
                         _dataChunks = null;
                     }
                 }
@@ -985,9 +1010,13 @@ namespace System.Net.WebSockets
                     _dataChunks = new Interop.HttpApi.HTTP_DATA_CHUNK[2];
                     _dataChunksGCHandle = GCHandle.Alloc(_dataChunks, GCHandleType.Pinned);
                     _dataChunks[0] = default;
-                    _dataChunks[0].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
-                    _dataChunks[1] = default;
-                    _dataChunks[1].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        _dataChunks[0].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+                        _dataChunks[1] = default;
+                        _dataChunks[1].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+                    }
                 }
 
                 Debug.Assert(_buffer == null || _bufferList == null, "Either 'm_Buffer' or 'm_BufferList' MUST be NULL.");
@@ -1015,26 +1044,42 @@ namespace System.Net.WebSockets
                 }
             }
 
-            private unsafe void UpdateDataChunk(int index, byte[]? buffer, int offset, int count)
+            private void UpdateDataChunk(int index, byte[]? buffer, int offset, int count)
             {
                 if (buffer == null)
                 {
-                    _dataChunks![index].pBuffer = null;
-                    _dataChunks![index].BufferLength = 0;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        _dataChunks![index].pBuffer = null;
+                        _dataChunks![index].BufferLength = 0;
+                    }
                     return;
                 }
 
                 if (_webSocket.InternalBuffer.IsInternalBuffer(buffer, offset, count))
                 {
-                    _dataChunks![index].pBuffer = (byte*)(_webSocket.InternalBuffer.ToIntPtr(offset));
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        _dataChunks![index].pBuffer = (byte*)(_webSocket.InternalBuffer.ToIntPtr(offset));
+                    }
                 }
                 else
                 {
-                    _dataChunks![index].pBuffer =
-                        (byte*)_webSocket.InternalBuffer.ConvertPinnedSendPayloadToNative(buffer, offset, count);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        _dataChunks![index].pBuffer =
+                            (byte*)_webSocket.InternalBuffer.ConvertPinnedSendPayloadToNative(buffer, offset, count);
+                    }
                 }
 
-                _dataChunks![index].BufferLength = (uint)count;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _dataChunks![index].BufferLength = (uint)count;
+                }
             }
 
             // Method to mark this object as no longer "in-use".

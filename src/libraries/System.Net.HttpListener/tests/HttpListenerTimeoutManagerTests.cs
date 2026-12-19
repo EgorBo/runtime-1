@@ -54,7 +54,7 @@ namespace System.Net.Tests
         private const string HTTPAPI = "httpapi.dll";
 
         [DllImport(HTTPAPI, ExactSpelling = true, CallingConvention = CallingConvention.StdCall, SetLastError = true)]
-        internal static extern uint HttpQueryUrlGroupProperty(
+        internal static extern unsafe uint HttpQueryUrlGroupProperty(
             ulong urlGroupId,
             HTTP_SERVER_PROPERTY serverProperty, IntPtr pPropertyInfo,
             uint propertyInfoLength,
@@ -331,7 +331,7 @@ namespace System.Net.Tests
             Assert.Equal(rate, _listener.TimeoutManager.MinSendBytesPerSecond);
         }
 
-        private unsafe uint GetServerTimeout(HttpListener _listener, HTTP_TIMEOUT_TYPE type)
+        private uint GetServerTimeout(HttpListener _listener, HTTP_TIMEOUT_TYPE type)
         {
             // There are 6 different timeouts supported and native layer returns all timeouts in every call.
             uint[] timeouts = new uint[6];
@@ -366,9 +366,14 @@ namespace System.Net.Tests
             return timeouts[(int)type];
         }
 
-        private unsafe void GetUrlGroupProperty(ulong urlGroupId, HTTP_SERVER_PROPERTY property, IntPtr info, uint infosize)
+        private void GetUrlGroupProperty(ulong urlGroupId, HTTP_SERVER_PROPERTY property, IntPtr info, uint infosize)
         {
-            uint statusCode = HttpQueryUrlGroupProperty(urlGroupId, HTTP_SERVER_PROPERTY.HttpServerTimeoutsProperty, info, infosize, IntPtr.Zero);
+            uint statusCode;
+            // SAFETY: To be audited
+            unsafe
+            {
+                statusCode = HttpQueryUrlGroupProperty(urlGroupId, HTTP_SERVER_PROPERTY.HttpServerTimeoutsProperty, info, infosize, IntPtr.Zero);
+            }
             if (statusCode != 0)
             {
                 throw new Exception("HttpQueryUrlGroupProperty failed with " + (int)statusCode);

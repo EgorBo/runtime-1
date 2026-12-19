@@ -8,7 +8,7 @@ using System.Threading;
 
 namespace System.Net
 {
-    internal sealed unsafe partial class HttpRequestStream : Stream
+    internal sealed partial class HttpRequestStream : Stream
     {
         private bool _closed;
         private readonly HttpListenerContext _httpContext;
@@ -78,15 +78,19 @@ namespace System.Net
                         flags = (uint)Interop.HttpApi.HTTP_FLAGS.HTTP_RECEIVE_REQUEST_FLAG_COPY_BODY;
                     }
 
-                    statusCode =
-                        Interop.HttpApi.HttpReceiveRequestEntityBody(
-                            _httpContext.RequestQueueHandle,
-                            _httpContext.RequestId,
-                            flags,
-                            (void*)(pBuffer + offset),
-                            (uint)size,
-                            out extraDataRead,
-                            null);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        statusCode =
+                            Interop.HttpApi.HttpReceiveRequestEntityBody(
+                                _httpContext.RequestQueueHandle,
+                                _httpContext.RequestId,
+                                flags,
+                                (void*)(pBuffer + offset),
+                                (uint)size,
+                                out extraDataRead,
+                                null);
+                    }
 
                     dataRead += extraDataRead;
                     if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Call to Interop.HttpApi.HttpReceiveRequestEntityBody returned:" + statusCode + " dataRead:" + dataRead);
@@ -169,15 +173,19 @@ namespace System.Net
                             flags = (uint)Interop.HttpApi.HTTP_FLAGS.HTTP_RECEIVE_REQUEST_FLAG_COPY_BODY;
                         }
 
-                        statusCode =
-                            Interop.HttpApi.HttpReceiveRequestEntityBody(
-                                _httpContext.RequestQueueHandle,
-                                _httpContext.RequestId,
-                                flags,
-                                asyncResult._pPinnedBuffer,
-                                (uint)size,
-                                out bytesReturned,
-                                asyncResult._pOverlapped);
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            statusCode =
+                                Interop.HttpApi.HttpReceiveRequestEntityBody(
+                                    _httpContext.RequestQueueHandle,
+                                    _httpContext.RequestId,
+                                    flags,
+                                    asyncResult._pPinnedBuffer,
+                                    (uint)size,
+                                    out bytesReturned,
+                                    asyncResult._pOverlapped);
+                        }
 
                         if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Call to Interop.HttpApi.HttpReceiveRequestEntityBody returned:" + statusCode + " dataRead:" + dataRead);
                     }
@@ -269,14 +277,14 @@ namespace System.Net
                 size);
         }
 
-        private sealed unsafe class HttpRequestStreamAsyncResult : LazyAsyncResult
+        private sealed class HttpRequestStreamAsyncResult : LazyAsyncResult
         {
             private readonly ThreadPoolBoundHandle? _boundHandle;
-            internal NativeOverlapped* _pOverlapped;
-            internal void* _pPinnedBuffer;
+            internal unsafe NativeOverlapped* _pOverlapped;
+            internal unsafe void* _pPinnedBuffer;
             internal uint _dataAlreadyRead;
 
-            private static readonly IOCompletionCallback s_IOCallback = new IOCompletionCallback(Callback);
+            private static readonly IOCompletionCallback s_IOCallback = /* SAFETY: To be audited */ unsafe(new IOCompletionCallback(Callback));
 
             internal HttpRequestStreamAsyncResult(object asyncObject, object? userState, AsyncCallback? callback) : base(asyncObject, userState, callback)
             {
@@ -291,8 +299,12 @@ namespace System.Net
             {
                 _dataAlreadyRead = dataAlreadyRead;
                 _boundHandle = boundHandle;
-                _pOverlapped = boundHandle.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: buffer);
-                _pPinnedBuffer = (void*)(Marshal.UnsafeAddrOfPinnedArrayElement(buffer, offset));
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _pOverlapped = boundHandle.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: buffer);
+                    _pPinnedBuffer = (void*)(Marshal.UnsafeAddrOfPinnedArrayElement(buffer, offset));
+                }
             }
 
             internal void IOCompleted(uint errorCode, uint numBytes)
@@ -314,7 +326,14 @@ namespace System.Net
                     else
                     {
                         result = numBytes;
-                        if (NetEventSource.Log.IsEnabled()) NetEventSource.DumpBuffer(asyncResult, new ReadOnlySpan<byte>(asyncResult._pPinnedBuffer, (int)numBytes));
+                        if (NetEventSource.Log.IsEnabled())
+                        {
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                NetEventSource.DumpBuffer(asyncResult, new ReadOnlySpan<byte>(asyncResult._pPinnedBuffer, (int)numBytes));
+                            }
+                        }
                     }
                     if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(null, $"asyncResult: {asyncResult} calling Complete()");
                 }
@@ -327,7 +346,12 @@ namespace System.Net
 
             private static unsafe void Callback(uint errorCode, uint numBytes, NativeOverlapped* nativeOverlapped)
             {
-                HttpRequestStreamAsyncResult asyncResult = (HttpRequestStreamAsyncResult)ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
+                HttpRequestStreamAsyncResult asyncResult;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    asyncResult = (HttpRequestStreamAsyncResult)ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
+                }
 
                 if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(null, $"asyncResult: {asyncResult} errorCode:0x {errorCode:x8} numBytes: {numBytes} nativeOverlapped:0x{(IntPtr)nativeOverlapped:x8}");
 
@@ -338,9 +362,13 @@ namespace System.Net
             protected override void Cleanup()
             {
                 base.Cleanup();
-                if (_pOverlapped != null)
+                // SAFETY: To be audited
+                unsafe
                 {
-                    _boundHandle!.FreeNativeOverlapped(_pOverlapped);
+                    if (_pOverlapped != null)
+                    {
+                        _boundHandle!.FreeNativeOverlapped(_pOverlapped);
+                    }
                 }
             }
         }

@@ -7,19 +7,23 @@ using System.Threading;
 
 namespace System.Net
 {
-    internal abstract unsafe class RequestContextBase : IDisposable
+    internal abstract class RequestContextBase : IDisposable
     {
-        private Interop.HttpApi.HTTP_REQUEST* _memoryBlob;
-        private Interop.HttpApi.HTTP_REQUEST* _originalBlobAddress;
+        private unsafe Interop.HttpApi.HTTP_REQUEST* _memoryBlob;
+        private unsafe Interop.HttpApi.HTTP_REQUEST* _originalBlobAddress;
         private IntPtr _backingBuffer = IntPtr.Zero;
         private int _backingBufferLength;
 
         // Must call this from derived class' constructors.
-        protected void BaseConstruction(Interop.HttpApi.HTTP_REQUEST* requestBlob)
+        protected unsafe void BaseConstruction(Interop.HttpApi.HTTP_REQUEST* requestBlob)
         {
             if (requestBlob != null)
             {
-                _memoryBlob = requestBlob;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _memoryBlob = requestBlob;
+                }
             }
         }
 
@@ -27,8 +31,12 @@ namespace System.Net
         // before an object (HttpListenerRequest) which closes the RequestContext on demand is returned to the application.
         internal void ReleasePins()
         {
-            Debug.Assert(_memoryBlob != null || _backingBuffer == IntPtr.Zero, "RequestContextBase::ReleasePins()|ReleasePins() called twice.");
-            _originalBlobAddress = _memoryBlob;
+            // SAFETY: To be audited
+            unsafe
+            {
+                Debug.Assert(_memoryBlob != null || _backingBuffer == IntPtr.Zero, "RequestContextBase::ReleasePins()|ReleasePins() called twice.");
+                _originalBlobAddress = _memoryBlob;
+            }
             UnsetBlob();
             OnReleasePins();
         }
@@ -42,7 +50,11 @@ namespace System.Net
 
         public void Dispose()
         {
-            Debug.Assert(_memoryBlob == null, "RequestContextBase::Dispose()|Dispose() called before ReleasePins().");
+            // SAFETY: To be audited
+            unsafe
+            {
+                Debug.Assert(_memoryBlob == null, "RequestContextBase::Dispose()|Dispose() called before ReleasePins().");
+            }
             Dispose(true);
             GC.SuppressFinalize(this);
         }
@@ -52,7 +64,11 @@ namespace System.Net
             IntPtr backingBuffer = Interlocked.Exchange(ref _backingBuffer, IntPtr.Zero);
             if (backingBuffer != IntPtr.Zero)
             {
-                Marshal.FreeHGlobal(backingBuffer);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    Marshal.FreeHGlobal(backingBuffer);
+                }
             }
         }
 
@@ -61,12 +77,16 @@ namespace System.Net
             Dispose(false);
         }
 
-        internal Interop.HttpApi.HTTP_REQUEST* RequestBlob
+        internal unsafe Interop.HttpApi.HTTP_REQUEST* RequestBlob
         {
             get
             {
-                Debug.Assert(_memoryBlob != null || _backingBuffer == IntPtr.Zero, "RequestContextBase::Dispose()|RequestBlob requested after ReleasePins().");
-                return _memoryBlob;
+                // SAFETY: To be audited
+                unsafe
+                {
+                    Debug.Assert(_memoryBlob != null || _backingBuffer == IntPtr.Zero, "RequestContextBase::Dispose()|RequestBlob requested after ReleasePins().");
+                    return _memoryBlob;
+                }
             }
         }
 
@@ -90,40 +110,64 @@ namespace System.Net
         {
             get
             {
-                Interop.HttpApi.HTTP_REQUEST* blob = _memoryBlob;
-                return (IntPtr)(blob == null ? _originalBlobAddress : blob);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    Interop.HttpApi.HTTP_REQUEST* blob = _memoryBlob;
+                    return (IntPtr)(blob == null ? _originalBlobAddress : blob);
+                }
             }
         }
 
-        protected void SetBlob(Interop.HttpApi.HTTP_REQUEST* requestBlob)
+        protected unsafe void SetBlob(Interop.HttpApi.HTTP_REQUEST* requestBlob)
         {
-            Debug.Assert(_memoryBlob != null || _backingBuffer == IntPtr.Zero, "RequestContextBase::Dispose()|SetBlob() called after ReleasePins().");
+            // SAFETY: To be audited
+            unsafe
+            {
+                Debug.Assert(_memoryBlob != null || _backingBuffer == IntPtr.Zero, "RequestContextBase::Dispose()|SetBlob() called after ReleasePins().");
+            }
             if (requestBlob == null)
             {
                 UnsetBlob();
                 return;
             }
 
-            _memoryBlob = requestBlob;
+            // SAFETY: To be audited
+            unsafe
+            {
+                _memoryBlob = requestBlob;
+            }
         }
 
         protected void UnsetBlob()
         {
-            _memoryBlob = null;
+            // SAFETY: To be audited
+            unsafe
+            {
+                _memoryBlob = null;
+            }
         }
 
         protected void SetBuffer(int size)
         {
             if (_backingBuffer != IntPtr.Zero)
             {
-                Marshal.FreeHGlobal(_backingBuffer);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    Marshal.FreeHGlobal(_backingBuffer);
+                }
             }
 
             _backingBuffer = size == 0 ? IntPtr.Zero : Marshal.AllocHGlobal(size);
             _backingBufferLength = size;
 
             // Zero out the contents of the buffer.
-            new Span<byte>(_backingBuffer.ToPointer(), size).Clear();
+            // SAFETY: To be audited
+            unsafe
+            {
+                new Span<byte>(_backingBuffer.ToPointer(), size).Clear();
+            }
         }
     }
 }

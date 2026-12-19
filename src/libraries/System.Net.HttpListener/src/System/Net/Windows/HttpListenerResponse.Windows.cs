@@ -13,7 +13,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace System.Net
 {
-    public sealed unsafe partial class HttpListenerResponse
+    public sealed partial class HttpListenerResponse
     {
         private enum ResponseState
         {
@@ -249,20 +249,24 @@ namespace System.Net
             List<GCHandle>? pinnedHeaders = SerializeHeaders(ref _nativeResponse.Headers, isWebSocketHandshake);
             try
             {
-                if (pDataChunk != null)
+                // SAFETY: To be audited
+                unsafe
                 {
-                    _nativeResponse.EntityChunkCount = 1;
-                    _nativeResponse.pEntityChunks = pDataChunk;
-                }
-                else if (asyncResult != null && asyncResult.pDataChunks != null)
-                {
-                    _nativeResponse.EntityChunkCount = asyncResult.dataChunkCount;
-                    _nativeResponse.pEntityChunks = asyncResult.pDataChunks;
-                }
-                else
-                {
-                    _nativeResponse.EntityChunkCount = 0;
-                    _nativeResponse.pEntityChunks = null;
+                    if (pDataChunk != null)
+                    {
+                        _nativeResponse.EntityChunkCount = 1;
+                        _nativeResponse.pEntityChunks = pDataChunk;
+                    }
+                    else if (asyncResult != null && asyncResult.pDataChunks != null)
+                    {
+                        _nativeResponse.EntityChunkCount = asyncResult.dataChunkCount;
+                        _nativeResponse.pEntityChunks = asyncResult.pDataChunks;
+                    }
+                    else
+                    {
+                        _nativeResponse.EntityChunkCount = 0;
+                        _nativeResponse.pEntityChunks = null;
+                    }
                 }
                 if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "Calling Interop.HttpApi.HttpSendHttpResponse flags:" + flags);
                 if (StatusDescription.Length > 0)
@@ -271,21 +275,29 @@ namespace System.Net
                     fixed (byte* pStatusDescription = &statusDescriptionBytes[0])
                     {
                         _nativeResponse.ReasonLength = (ushort)statusDescriptionBytes.Length;
-                        _nativeResponse.pReason = (sbyte*)pStatusDescription;
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            _nativeResponse.pReason = (sbyte*)pStatusDescription;
+                        }
                         fixed (Interop.HttpApi.HTTP_RESPONSE* pResponse = &_nativeResponse)
                         {
-                            statusCode =
-                                Interop.HttpApi.HttpSendHttpResponse(
-                                    HttpListenerContext.RequestQueueHandle,
-                                    HttpListenerRequest.RequestId,
-                                    (uint)flags,
-                                    pResponse,
-                                    null,
-                                    &bytesSent,
-                                    null,
-                                    0,
-                                    asyncResult == null ? null : asyncResult._pOverlapped,
-                                    null);
+                            // SAFETY: To be audited
+                            unsafe
+                            {
+                                statusCode =
+                                    Interop.HttpApi.HttpSendHttpResponse(
+                                        HttpListenerContext.RequestQueueHandle,
+                                        HttpListenerRequest.RequestId,
+                                        (uint)flags,
+                                        pResponse,
+                                        null,
+                                        &bytesSent,
+                                        null,
+                                        0,
+                                        asyncResult == null ? null : asyncResult._pOverlapped,
+                                        null);
+                            }
 
                             if (asyncResult != null &&
                                 statusCode == Interop.HttpApi.ERROR_SUCCESS &&
@@ -301,18 +313,22 @@ namespace System.Net
                 {
                     fixed (Interop.HttpApi.HTTP_RESPONSE* pResponse = &_nativeResponse)
                     {
-                        statusCode =
-                            Interop.HttpApi.HttpSendHttpResponse(
-                                HttpListenerContext.RequestQueueHandle,
-                                HttpListenerRequest.RequestId,
-                                (uint)flags,
-                                pResponse,
-                                null,
-                                &bytesSent,
-                                null,
-                                0,
-                                asyncResult == null ? null : asyncResult._pOverlapped,
-                                null);
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            statusCode =
+                                Interop.HttpApi.HttpSendHttpResponse(
+                                    HttpListenerContext.RequestQueueHandle,
+                                    HttpListenerRequest.RequestId,
+                                    (uint)flags,
+                                    pResponse,
+                                    null,
+                                    &bytesSent,
+                                    null,
+                                    0,
+                                    asyncResult == null ? null : asyncResult._pOverlapped,
+                                    null);
+                        }
 
                         if (asyncResult != null &&
                             statusCode == Interop.HttpApi.ERROR_SUCCESS &&
@@ -513,7 +529,11 @@ $"flags: {flags} _boundaryType: {_boundaryType} _contentLength: {_contentLength}
                                 unknownHeaders = new Interop.HttpApi.HTTP_UNKNOWN_HEADER[numUnknownHeaders];
                                 gcHandle = GCHandle.Alloc(unknownHeaders, GCHandleType.Pinned);
                                 pinnedHeaders.Add(gcHandle);
-                                headers.pUnknownHeaders = (Interop.HttpApi.HTTP_UNKNOWN_HEADER*)gcHandle.AddrOfPinnedObject();
+                                // SAFETY: To be audited
+                                unsafe
+                                {
+                                    headers.pUnknownHeaders = (Interop.HttpApi.HTTP_UNKNOWN_HEADER*)gcHandle.AddrOfPinnedObject();
+                                }
                             }
 
                             //----------------------------------------
@@ -528,7 +548,11 @@ $"flags: {flags} _boundaryType: {_boundaryType} _contentLength: {_contentLength}
                                 unknownHeaders[headers.UnknownHeaderCount].NameLength = (ushort)bytes.Length;
                                 gcHandle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
                                 pinnedHeaders.Add(gcHandle);
-                                unknownHeaders[headers.UnknownHeaderCount].pName = (sbyte*)gcHandle.AddrOfPinnedObject();
+                                // SAFETY: To be audited
+                                unsafe
+                                {
+                                    unknownHeaders[headers.UnknownHeaderCount].pName = (sbyte*)gcHandle.AddrOfPinnedObject();
+                                }
 
                                 //Add Value
                                 headerValue = headerValues[headerValueIndex];
@@ -536,7 +560,11 @@ $"flags: {flags} _boundaryType: {_boundaryType} _contentLength: {_contentLength}
                                 unknownHeaders[headers.UnknownHeaderCount].RawValueLength = (ushort)bytes.Length;
                                 gcHandle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
                                 pinnedHeaders.Add(gcHandle);
-                                unknownHeaders[headers.UnknownHeaderCount].pRawValue = (sbyte*)gcHandle.AddrOfPinnedObject();
+                                // SAFETY: To be audited
+                                unsafe
+                                {
+                                    unknownHeaders[headers.UnknownHeaderCount].pRawValue = (sbyte*)gcHandle.AddrOfPinnedObject();
+                                }
                                 headers.UnknownHeaderCount++;
                                 if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, "UnknownHeaderCount:" + headers.UnknownHeaderCount);
                             }
@@ -547,13 +575,21 @@ $"flags: {flags} _boundaryType: {_boundaryType} _contentLength: {_contentLength}
                             if (headerValue != null)
                             {
                                 bytes = Encoding.Latin1.GetBytes(headerValue);
-                                pKnownHeaders[lookup].RawValueLength = (ushort)bytes.Length;
-                                gcHandle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-                                pinnedHeaders.Add(gcHandle);
-                                pKnownHeaders[lookup].pRawValue = (sbyte*)gcHandle.AddrOfPinnedObject();
+                                // SAFETY: To be audited
+                                unsafe
+                                {
+                                    pKnownHeaders[lookup].RawValueLength = (ushort)bytes.Length;
+                                    gcHandle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+                                    pinnedHeaders.Add(gcHandle);
+                                    pKnownHeaders[lookup].pRawValue = (sbyte*)gcHandle.AddrOfPinnedObject();
+                                }
                                 if (NetEventSource.Log.IsEnabled())
                                 {
-                                    NetEventSource.Info(this, $"pRawValue:{((IntPtr)(pKnownHeaders[lookup].pRawValue))} RawValueLength:{pKnownHeaders[lookup].RawValueLength} lookup: {lookup}");
+                                    // SAFETY: To be audited
+                                    unsafe
+                                    {
+                                        NetEventSource.Info(this, $"pRawValue:{((IntPtr)(pKnownHeaders[lookup].pRawValue))} RawValueLength:{pKnownHeaders[lookup].RawValueLength} lookup: {lookup}");
+                                    }
                                 }
                             }
                         }
@@ -576,7 +612,11 @@ $"flags: {flags} _boundaryType: {_boundaryType} _contentLength: {_contentLength}
                 {
                     if (gcHandle.IsAllocated)
                     {
-                        gcHandle.Free();
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            gcHandle.Free();
+                        }
                     }
                 }
             }

@@ -10,7 +10,7 @@ internal static partial class Interop
     {
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [LibraryImport(Libraries.WebSocket)]
-        internal static partial int WebSocketBeginServerHandshake(
+        internal static unsafe partial int WebSocketBeginServerHandshake(
             SafeHandle webSocketHandle,
             IntPtr subProtocol,
             IntPtr extensions,

@@ -114,13 +114,17 @@ namespace System.Net.WebSockets
             // m_GCHandle.AddrOfPinnedObject() points to the address of m_InternalBuffer.Array
             IntPtr internalBufferPtr = _gcHandle.AddrOfPinnedObject();
             int offset = _propertyBuffer.Offset;
-            Marshal.WriteInt32(internalBufferPtr, offset, _receiveBufferSize);
-            offset += sizeof(uint);
-            Marshal.WriteInt32(internalBufferPtr, offset, _sendBufferSize);
-            offset += sizeof(uint);
-            Marshal.WriteIntPtr(internalBufferPtr, offset, internalBufferPtr + _internalBuffer.Offset);
-            offset += IntPtr.Size;
-            Marshal.WriteInt32(internalBufferPtr, offset, useZeroMaskingKey ? (int)1 : (int)0);
+            // SAFETY: To be audited
+            unsafe
+            {
+                Marshal.WriteInt32(internalBufferPtr, offset, _receiveBufferSize);
+                offset += sizeof(uint);
+                Marshal.WriteInt32(internalBufferPtr, offset, _sendBufferSize);
+                offset += sizeof(uint);
+                Marshal.WriteIntPtr(internalBufferPtr, offset, internalBufferPtr + _internalBuffer.Offset);
+                offset += IntPtr.Size;
+                Marshal.WriteInt32(internalBufferPtr, offset, useZeroMaskingKey ? (int)1 : (int)0);
+            }
 
             int propertyCount = useZeroMaskingKey ? 4 : 3;
             Interop.WebSocket.Property[] properties =
@@ -283,7 +287,11 @@ namespace System.Net.WebSockets
 
             if (_pinnedSendBufferHandle.IsAllocated)
             {
-                _pinnedSendBufferHandle.Free();
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _pinnedSendBufferHandle.Free();
+                }
             }
 
             _pinnedSendBuffer = ArraySegment<byte>.Empty;
@@ -388,7 +396,11 @@ namespace System.Net.WebSockets
             ThrowIfDisposed();
             IntPtr bufferData;
             uint bufferLength;
-            closeStatus = (WebSocketCloseStatus)buffer.CloseStatus.CloseStatus;
+            // SAFETY: To be audited
+            unsafe
+            {
+                closeStatus = (WebSocketCloseStatus)buffer.CloseStatus.CloseStatus;
+            }
 
             UnwrapWebSocketBuffer(buffer, WebSocketProtocolComponent.BufferType.Close, out bufferData, out bufferLength);
 
@@ -510,8 +522,12 @@ namespace System.Net.WebSockets
             switch (bufferType)
             {
                 case WebSocketProtocolComponent.BufferType.Close:
-                    bufferData = buffer.CloseStatus.ReasonData;
-                    bufferLength = buffer.CloseStatus.ReasonLength;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        bufferData = buffer.CloseStatus.ReasonData;
+                        bufferLength = buffer.CloseStatus.ReasonLength;
+                    }
                     break;
                 case WebSocketProtocolComponent.BufferType.None:
                 case WebSocketProtocolComponent.BufferType.BinaryFragment:
@@ -520,8 +536,12 @@ namespace System.Net.WebSockets
                 case WebSocketProtocolComponent.BufferType.UTF8Message:
                 case WebSocketProtocolComponent.BufferType.PingPong:
                 case WebSocketProtocolComponent.BufferType.UnsolicitedPong:
-                    bufferData = buffer.Data.BufferData;
-                    bufferLength = buffer.Data.BufferLength;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        bufferData = buffer.Data.BufferData;
+                        bufferLength = buffer.Data.BufferLength;
+                    }
                     break;
                 default:
                     Debug.Fail($"BufferType '{bufferType}' is invalid/unknown.");
@@ -622,7 +642,11 @@ namespace System.Net.WebSockets
         {
             if (_gcHandle.IsAllocated)
             {
-                _gcHandle.Free();
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _gcHandle.Free();
+                }
             }
 
             ReleasePinnedSendBuffer();

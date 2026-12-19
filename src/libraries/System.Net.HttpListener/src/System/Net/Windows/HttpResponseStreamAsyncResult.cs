@@ -6,14 +6,14 @@ using System.Threading;
 
 namespace System.Net
 {
-    internal sealed unsafe class HttpResponseStreamAsyncResult : LazyAsyncResult
+    internal sealed class HttpResponseStreamAsyncResult : LazyAsyncResult
     {
         private readonly ThreadPoolBoundHandle? _boundHandle;
-        internal NativeOverlapped* _pOverlapped;
+        internal unsafe NativeOverlapped* _pOverlapped;
         private readonly Interop.HttpApi.HTTP_DATA_CHUNK[]? _dataChunks;
         internal bool _sentHeaders;
 
-        private static readonly IOCompletionCallback s_IOCallback = new IOCompletionCallback(Callback);
+        private static readonly IOCompletionCallback s_IOCallback = /* SAFETY: To be audited */ unsafe(new IOCompletionCallback(Callback));
 
         internal ushort dataChunkCount
         {
@@ -30,7 +30,7 @@ namespace System.Net
             }
         }
 
-        internal Interop.HttpApi.HTTP_DATA_CHUNK* pDataChunks
+        internal unsafe Interop.HttpApi.HTTP_DATA_CHUNK* pDataChunks
         {
             get
             {
@@ -117,13 +117,24 @@ namespace System.Net
             if (size == 0)
             {
                 _dataChunks = null;
-                _pOverlapped = boundHandle.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: null);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _pOverlapped = boundHandle.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: null);
+                }
             }
             else
             {
                 _dataChunks = new Interop.HttpApi.HTTP_DATA_CHUNK[chunked ? 3 : 1];
 
-                if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(this, $"m_pOverlapped:0x{(IntPtr)_pOverlapped:x8}");
+                if (NetEventSource.Log.IsEnabled())
+                {
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        NetEventSource.Info(this, $"m_pOverlapped:0x{(IntPtr)_pOverlapped:x8}");
+                    }
+                }
 
                 object[] objectsToPin = new object[1 + _dataChunks.Length];
                 objectsToPin[_dataChunks.Length] = _dataChunks;
@@ -136,44 +147,64 @@ namespace System.Net
                     chunkHeaderBuffer = GetChunkHeader(size, out chunkHeaderOffset);
 
                     _dataChunks[0] = default;
-                    _dataChunks[0].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
-                    _dataChunks[0].BufferLength = (uint)(chunkHeaderBuffer.Length - chunkHeaderOffset);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        _dataChunks[0].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+                        _dataChunks[0].BufferLength = (uint)(chunkHeaderBuffer.Length - chunkHeaderOffset);
 
-                    objectsToPin[0] = chunkHeaderBuffer;
+                        objectsToPin[0] = chunkHeaderBuffer;
 
-                    _dataChunks[1] = default;
-                    _dataChunks[1].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
-                    _dataChunks[1].BufferLength = (uint)size;
+                        _dataChunks[1] = default;
+                        _dataChunks[1].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+                        _dataChunks[1].BufferLength = (uint)size;
 
-                    objectsToPin[1] = buffer;
+                        objectsToPin[1] = buffer;
 
-                    _dataChunks[2] = default;
-                    _dataChunks[2].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
-                    _dataChunks[2].BufferLength = (uint)s_CRLFArray.Length;
+                        _dataChunks[2] = default;
+                        _dataChunks[2].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+                        _dataChunks[2].BufferLength = (uint)s_CRLFArray.Length;
+                    }
 
                     objectsToPin[2] = s_CRLFArray;
                 }
                 else
                 {
                     _dataChunks[0] = default;
-                    _dataChunks[0].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
-                    _dataChunks[0].BufferLength = (uint)size;
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        _dataChunks[0].DataChunkType = Interop.HttpApi.HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+                        _dataChunks[0].BufferLength = (uint)size;
+                    }
 
                     objectsToPin[0] = buffer;
                 }
 
                 // This call will pin needed memory
-                _pOverlapped = boundHandle.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: objectsToPin);
+                // SAFETY: To be audited
+                unsafe
+                {
+                    _pOverlapped = boundHandle.AllocateNativeOverlapped(s_IOCallback, state: this, pinData: objectsToPin);
+                }
 
                 if (chunked)
                 {
-                    _dataChunks[0].pBuffer = (byte*)(Marshal.UnsafeAddrOfPinnedArrayElement(chunkHeaderBuffer!, chunkHeaderOffset));
-                    _dataChunks[1].pBuffer = (byte*)(Marshal.UnsafeAddrOfPinnedArrayElement(buffer, offset));
-                    _dataChunks[2].pBuffer = (byte*)(Marshal.UnsafeAddrOfPinnedArrayElement(s_CRLFArray, 0));
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        _dataChunks[0].pBuffer = (byte*)(Marshal.UnsafeAddrOfPinnedArrayElement(chunkHeaderBuffer!, chunkHeaderOffset));
+                        _dataChunks[1].pBuffer = (byte*)(Marshal.UnsafeAddrOfPinnedArrayElement(buffer, offset));
+                        _dataChunks[2].pBuffer = (byte*)(Marshal.UnsafeAddrOfPinnedArrayElement(s_CRLFArray, 0));
+                    }
                 }
                 else
                 {
-                    _dataChunks[0].pBuffer = (byte*)(Marshal.UnsafeAddrOfPinnedArrayElement(buffer, offset));
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        _dataChunks[0].pBuffer = (byte*)(Marshal.UnsafeAddrOfPinnedArrayElement(buffer, offset));
+                    }
                 }
             }
         }
@@ -204,12 +235,20 @@ namespace System.Net
                     }
                     else
                     {
-                        result = asyncResult._dataChunks.Length == 1 ? asyncResult._dataChunks[0].BufferLength : 0;
+                        // SAFETY: To be audited
+                        unsafe
+                        {
+                            result = asyncResult._dataChunks.Length == 1 ? asyncResult._dataChunks[0].BufferLength : 0;
+                        }
                         if (NetEventSource.Log.IsEnabled())
                         {
                             foreach (Interop.HttpApi.HTTP_DATA_CHUNK chunk in asyncResult._dataChunks)
                             {
-                                NetEventSource.DumpBuffer(null, new ReadOnlySpan<byte>(chunk.pBuffer, (int)chunk.BufferLength));
+                                // SAFETY: To be audited
+                                unsafe
+                                {
+                                    NetEventSource.DumpBuffer(null, new ReadOnlySpan<byte>(chunk.pBuffer, (int)chunk.BufferLength));
+                                }
                             }
                         }
                     }
@@ -225,7 +264,12 @@ namespace System.Net
 
         private static unsafe void Callback(uint errorCode, uint numBytes, NativeOverlapped* nativeOverlapped)
         {
-            object state = ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
+            object state;
+            // SAFETY: To be audited
+            unsafe
+            {
+                state = ThreadPoolBoundHandle.GetNativeOverlappedState(nativeOverlapped)!;
+            }
             HttpResponseStreamAsyncResult asyncResult = (state as HttpResponseStreamAsyncResult)!;
             if (NetEventSource.Log.IsEnabled()) NetEventSource.Info(null, $"errorCode:0x{errorCode:x8} numBytes:{numBytes} nativeOverlapped:0x{(IntPtr)nativeOverlapped:x8}");
 
@@ -236,9 +280,13 @@ namespace System.Net
         protected override void Cleanup()
         {
             base.Cleanup();
-            if (_pOverlapped != null)
+            // SAFETY: To be audited
+            unsafe
             {
-                _boundHandle!.FreeNativeOverlapped(_pOverlapped);
+                if (_pOverlapped != null)
+                {
+                    _boundHandle!.FreeNativeOverlapped(_pOverlapped);
+                }
             }
         }
     }
