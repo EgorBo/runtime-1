@@ -240,7 +240,11 @@ namespace System.Net.Http
             {
                 if (_http2Enabled)
                 {
-                    _http2EncodedAuthorityHostHeader = HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingToAllocatedArray(H2StaticTable.Authority, hostHeader);
+                    // SAFETY: To be audited
+                    unsafe
+                    {
+                        _http2EncodedAuthorityHostHeader = HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingToAllocatedArray(H2StaticTable.Authority, hostHeader);
+                    }
                 }
 
                 if (GlobalHttpSettings.SocketsHttpHandler.AllowHttp3 && _http3Enabled)

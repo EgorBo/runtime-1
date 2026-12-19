@@ -74,12 +74,16 @@ namespace System.Net.Http
 
             if (bytes is null)
             {
-                bytes = _http3Index switch
+                // SAFETY: To be audited
+                unsafe
                 {
-                    H3StaticTable.MethodGet => [0x80 | H2StaticTable.MethodGet],
-                    H3StaticTable.MethodPost => [0x80 | H2StaticTable.MethodPost],
-                    _ => HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingToAllocatedArray(H2StaticTable.MethodGet, knownMethod?.Method ?? Method)
-                };
+                    bytes = _http3Index switch
+                    {
+                        H3StaticTable.MethodGet => [0x80 | H2StaticTable.MethodGet],
+                        H3StaticTable.MethodPost => [0x80 | H2StaticTable.MethodPost],
+                        _ => HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingToAllocatedArray(H2StaticTable.MethodGet, knownMethod?.Method ?? Method)
+                    };
+                }
 
                 knownMethod?._http2EncodedBytes = bytes;
             }
