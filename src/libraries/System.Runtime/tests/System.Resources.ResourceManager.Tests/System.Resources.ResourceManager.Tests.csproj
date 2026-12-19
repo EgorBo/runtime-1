@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- TODO: Remove once migrated to unsafe-v2. -->
     <MemorySafetyRulesVersion>1</MemorySafetyRulesVersion>
     <RootNamespace>System.Resources.Tests</RootNamespace>
