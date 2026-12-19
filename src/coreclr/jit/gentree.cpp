@@ -20294,10 +20294,18 @@ GenTree* Compiler::gtWrapWithSideEffects(GenTree*     tree,
 //
 GenTree* Compiler::gtExtractSideEffectsFromUnusedNode(GenTree* node)
 {
-    if (node->OperIsBlk() && !node->OperIsStoreBlk() && !node->AsBlk()->IsVolatile())
+    if ((node->OperIs(GT_IND) || (node->OperIsBlk() && !node->OperIsStoreBlk())) && !varTypeIsMask(node) &&
+        ((node->gtFlags & (GTF_IND_VOLATILE | GTF_IND_NONFAULTING | GTF_IND_INITCLASS)) == 0) &&
+        ((node->gtFlags & GTF_EXCEPT) != 0))
     {
-        JITDUMP("Replace an unused BLK node [%06d] with a NULLCHECK\n", dspTreeID(node));
+        JITDUMP("Replace an unused %s node [%06d] with a NULLCHECK\n", GenTree::OpName(node->OperGet()),
+                dspTreeID(node));
+        ValueNumPair vnPair = node->gtVNPair;
         gtChangeOperToNullCheck(node);
+        if ((vnStore != nullptr) && vnPair.BothDefined())
+        {
+            node->gtVNPair = vnStore->VNPWithExc(vnStore->VNPForVoid(), vnStore->VNPExceptionSet(vnPair));
+        }
         return node;
     }
 

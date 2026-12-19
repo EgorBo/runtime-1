@@ -465,6 +465,7 @@ private:
 #endif
 
     bool TryCreateAddrMode(GenTree* addr, bool isContainable, GenTree* parent);
+    bool TryFoldAddrLocal(GenTreeLclVar* addr, GenTree* parent);
 
     bool TryTransformStoreObjAsStoreInd(GenTreeBlk* blkNode);
 

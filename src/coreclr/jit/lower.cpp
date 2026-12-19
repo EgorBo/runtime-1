@@ -8048,6 +8048,184 @@ bool Lowering::AreSourcesPossiblyModifiedLocals(GenTree* addr, GenTree* base, Ge
 }
 
 //------------------------------------------------------------------------
+// TryFoldAddrLocal: Fold a local address defined by `base + const` in the
+//    same block into a GT_LEA addressing mode on an indirection.
+//
+// Arguments:
+//    addr   - the GT_LCL_VAR address operand of `parent`
+//    parent - the indirection consuming `addr`
+//
+// Returns:
+//    true if `addr` was replaced with a GT_LEA, false otherwise.
+//
+bool Lowering::TryFoldAddrLocal(GenTreeLclVar* addr, GenTree* parent)
+{
+#if defined(TARGET_XARCH) || defined(TARGET_ARM64)
+    if (!m_compiler->opts.OptimizationEnabled())
+    {
+        return false;
+    }
+
+    if (!parent->OperIs(GT_IND, GT_STOREIND, GT_NULLCHECK) || (parent->AsIndir()->Addr() != addr) ||
+        parent->TypeIs(TYP_STRUCT) || ((parent->gtFlags & GTF_IND_REQ_ADDR_IN_REG) != 0))
+    {
+        return false;
+    }
+
+    if (parent->OperIs(GT_STOREIND) && m_compiler->codeGen->gcInfo.gcIsWriteBarrierStoreIndNode(parent->AsStoreInd()))
+    {
+        return false;
+    }
+
+#ifdef TARGET_ARM64
+    if (parent->TypeIs(TYP_MASK, TYP_SIMD))
+    {
+        return false;
+    }
+
+    if (parent->AsIndir()->IsVolatile() && !m_compiler->compOpportunisticallyDependsOn(InstructionSet_Rcpc2))
+    {
+        return false;
+    }
+#endif
+
+    const unsigned MaxHops      = 4;
+    const unsigned MaxScanNodes = 32;
+
+    GenTreeLclVar* lclRead      = addr;
+    unsigned       nodesScanned = 0;
+    ssize_t        totalOffs    = 0;
+    unsigned       baseLclNum   = BAD_VAR_NUM;
+    var_types      baseType     = TYP_UNDEF;
+
+    for (unsigned hop = 0; (hop < MaxHops) && (nodesScanned < MaxScanNodes); hop++)
+    {
+        unsigned curLclNum = lclRead->GetLclNum();
+        if (m_compiler->lvaVarAddrExposed(curLclNum))
+        {
+            break;
+        }
+
+        m_scratchSideEffects.Clear();
+        m_scratchSideEffects.AddNode(m_compiler, lclRead);
+
+        GenTree* defStore = nullptr;
+        for (GenTree* cur = lclRead->gtPrev; (cur != nullptr) && (nodesScanned < MaxScanNodes); cur = cur->gtPrev)
+        {
+            nodesScanned++;
+            if (cur->OperIs(GT_CALL))
+            {
+                break;
+            }
+            if (!m_scratchSideEffects.InterferesWith(m_compiler, cur, /*strict*/ true))
+            {
+                continue;
+            }
+            if (cur->OperIs(GT_STORE_LCL_VAR) && (cur->AsLclVar()->GetLclNum() == curLclNum))
+            {
+                defStore = cur;
+            }
+            break;
+        }
+
+        if (defStore == nullptr)
+        {
+            break;
+        }
+
+        GenTree* rhs = defStore->AsLclVar()->Data();
+        if (!rhs->OperIs(GT_ADD) || rhs->gtOverflow() || (rhs->TypeGet() != lclRead->TypeGet()))
+        {
+            break;
+        }
+
+        GenTree* op1 = rhs->gtGetOp1();
+        GenTree* op2 = rhs->gtGetOp2();
+        if (op1->IsIntCnsFitsInI32() && !op1->IsIconHandle())
+        {
+            std::swap(op1, op2);
+        }
+
+        if (!op1->OperIs(GT_LCL_VAR) || !op2->IsIntCnsFitsInI32() || op2->TypeIs(TYP_REF) ||
+            !op2->AsIntConCommon()->ImmedValCanBeFolded(m_compiler, GT_ADD))
+        {
+            break;
+        }
+
+        if (addr->TypeIs(TYP_BYREF) ? !op1->TypeIs(TYP_BYREF, TYP_REF) : (op1->TypeGet() != addr->TypeGet()))
+        {
+            break;
+        }
+
+        unsigned   op1LclNum = op1->AsLclVar()->GetLclNum();
+        LclVarDsc* op1VarDsc = m_compiler->lvaGetDesc(op1LclNum);
+        if (op1VarDsc->IsAddressExposed() || op1VarDsc->lvDoNotEnregister)
+        {
+            break;
+        }
+
+        ssize_t cns = op2->AsIntConCommon()->IconValue();
+        if (CheckedOps::AddOverflows(totalOffs, cns, CheckedOps::Signed) || !FitsIn<int>(totalOffs + cns))
+        {
+            break;
+        }
+
+        if (!IsInvariantInRange(op1, parent))
+        {
+            break;
+        }
+
+        totalOffs += cns;
+        baseLclNum = op1LclNum;
+        baseType   = op1->TypeGet();
+        lclRead    = op1->AsLclVar();
+    }
+
+    if (baseLclNum == BAD_VAR_NUM)
+    {
+        return false;
+    }
+
+#ifdef TARGET_ARM64
+    if (parent->AsIndir()->IsVolatile())
+    {
+        if (!emitter::emitIns_valid_imm_for_unscaled_ldst_offset(totalOffs))
+        {
+            return false;
+        }
+    }
+    else if (!emitter::emitIns_valid_imm_for_ldst_offset(totalOffs, emitActualTypeSize(parent->TypeGet())))
+    {
+        return false;
+    }
+#endif
+
+    if ((totalOffs == 0) && (baseType == addr->TypeGet()))
+    {
+        addr->SetLclNum(baseLclNum);
+        return false;
+    }
+
+    GenTreeLclVar*   newBase = m_compiler->gtNewLclvNode(baseLclNum, baseType);
+    GenTreeAddrMode* lea =
+        new (m_compiler, GT_LEA) GenTreeAddrMode(addr->TypeGet(), newBase, nullptr, 1, static_cast<int>(totalOffs));
+
+    BlockRange().InsertBefore(addr, newBase, lea);
+    parent->AsIndir()->Addr() = lea;
+    BlockRange().Remove(addr);
+    DEBUG_DESTROY_NODE(addr);
+
+    JITDUMP("Folded local address into addressing mode:\n  ");
+    DISPNODE(lea);
+    JITDUMP("\n");
+
+    return true;
+#else
+    return false;
+#endif // TARGET_XARCH || TARGET_ARM64
+}
+
+//------------------------------------------------------------------------
 // TryCreateAddrMode: recognize trees which can be implemented using an
 //    addressing mode and transform them to a GT_LEA
 //
@@ -8061,6 +8239,11 @@ bool Lowering::AreSourcesPossiblyModifiedLocals(GenTree* addr, GenTree* base, Ge
 //
 bool Lowering::TryCreateAddrMode(GenTree* addr, bool isContainable, GenTree* parent)
 {
+    if (addr->OperIs(GT_LCL_VAR))
+    {
+        return isContainable && TryFoldAddrLocal(addr->AsLclVar(), parent);
+    }
+
     if (!addr->OperIs(GT_ADD) || addr->gtOverflow())
     {
         return false;

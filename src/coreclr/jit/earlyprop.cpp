@@ -320,6 +320,19 @@ bool Compiler::optFoldNullCheck(GenTree* tree, LocalNumberToNullCheckTreeMap* nu
     GenTree*   nullCheckParent = nullptr;
     Statement* nullCheckStmt   = nullptr;
     bool       folded          = false;
+
+    // A later null check on the same base (within a small offset) is already redundant.
+    if ((nullCheckTree != nullptr) && tree->OperIs(GT_NULLCHECK) &&
+        ((tree->AsIndir()->Addr()->gtFlags & GTF_ALL_EFFECT) == 0))
+    {
+        JITDUMP("optEarlyProp Removing redundant null check\n");
+        DISPTREE(tree);
+        JITDUMP("\n");
+
+        tree->gtBashToNOP();
+        return true;
+    }
+
     if ((nullCheckTree != nullptr) && optIsNullCheckFoldingLegal(tree, nullCheckTree, &nullCheckParent, &nullCheckStmt))
     {
         // Make sure the transformation happens in debug, check, and release build.
@@ -336,6 +349,7 @@ bool Compiler::optFoldNullCheck(GenTree* tree, LocalNumberToNullCheckTreeMap* nu
 
         // The current indir is no longer non-faulting.
         tree->gtFlags &= ~GTF_IND_NONFAULTING;
+        tree->gtFlags |= GTF_EXCEPT;
 
         if (nullCheckParent != nullptr)
         {
@@ -414,73 +428,109 @@ GenTree* Compiler::optFindNullCheckToFold(GenTree* tree, LocalNumberToNullCheckT
         return nullptr;
     }
 
-    const unsigned lclNum        = lclVarNode->GetLclNum();
-    GenTree*       nullCheckTree = nullptr;
+    unsigned curLclNum     = lclVarNode->GetLclNum();
+    unsigned curSsaNum     = ssaNum;
+    GenTree* nullCheckTree = nullptr;
+
+    auto lookupNullCheck = [nullCheckMap](unsigned lclNum, unsigned lclSsaNum) -> GenTree* {
+        GenTree* candidate = nullptr;
+        if (nullCheckMap->Lookup(lclNum, &candidate))
+        {
+            GenTree* nullCheckAddr = candidate->AsIndir()->Addr();
+            if (nullCheckAddr->OperIs(GT_LCL_VAR) && (nullCheckAddr->AsLclVarCommon()->GetSsaNum() == lclSsaNum))
+            {
+                return candidate;
+            }
+        }
+        return nullptr;
+    };
 
     // Check if we saw a nullcheck on this local in this basic block
     // This corresponds to nullcheck(x) tree in the header comment.
-    if (nullCheckMap->Lookup(lclNum, &nullCheckTree))
+    nullCheckTree = lookupNullCheck(curLclNum, curSsaNum);
+
+    // Otherwise chase `x = comma(nullcheck(y), add(y, const1))` or `x = add(y, const1)`
+    // definitions to find a dominating nullcheck on `y` in this basic block.
+    const unsigned MaxHops = 4;
+    for (unsigned hop = 0; (nullCheckTree == nullptr) && (hop < MaxHops); hop++)
     {
-        GenTree* nullCheckAddr = nullCheckTree->AsIndir()->Addr();
-        if (!nullCheckAddr->OperIs(GT_LCL_VAR) || (nullCheckAddr->AsLclVarCommon()->GetSsaNum() != ssaNum))
-        {
-            nullCheckTree = nullptr;
-        }
-    }
-
-    if (nullCheckTree == nullptr)
-    {
-        // Check if we have x = comma(nullcheck(y), add(y, const1)) pattern.
-
-        // Find the definition of the indirected local ('x' in the pattern above).
-        LclSsaVarDsc* defLoc = lvaTable[lclNum].GetPerSsaData(ssaNum);
-
+        LclSsaVarDsc* defLoc = lvaTable[curLclNum].GetPerSsaData(curSsaNum);
         if (compCurBB != defLoc->GetBlock())
         {
-            return nullptr;
+            break;
         }
 
         GenTreeLclVarCommon* defNode = defLoc->GetDefNode();
-        if ((defNode == nullptr) || !defNode->OperIs(GT_STORE_LCL_VAR) || (defNode->GetLclNum() != lclNum))
+        if ((defNode == nullptr) || !defNode->OperIs(GT_STORE_LCL_VAR) || (defNode->GetLclNum() != curLclNum))
         {
-            return nullptr;
+            break;
         }
 
         GenTree* defValue = defNode->Data();
-        if (!defValue->OperIs(GT_COMMA))
+        if (defValue->OperIs(GT_COMMA))
         {
-            return nullptr;
+            GenTree* commaOp1EffectiveValue = defValue->gtGetOp1()->gtEffectiveVal();
+            if (!commaOp1EffectiveValue->OperIs(GT_NULLCHECK))
+            {
+                break;
+            }
+
+            GenTree* nullCheckAddress = commaOp1EffectiveValue->gtGetOp1();
+            if (!nullCheckAddress->OperIs(GT_LCL_VAR) || (defValue->gtGetOp2()->OperGet() != GT_ADD))
+            {
+                break;
+            }
+
+            GenTree* additionNode = defValue->gtGetOp2();
+            GenTree* additionOp1  = additionNode->gtGetOp1();
+            GenTree* additionOp2  = additionNode->gtGetOp2();
+            if (additionOp1->OperIs(GT_LCL_VAR) &&
+                (additionOp1->AsLclVarCommon()->GetLclNum() == nullCheckAddress->AsLclVarCommon()->GetLclNum()) &&
+                additionOp2->IsCnsIntOrI() && !additionOp2->AsIntConCommon()->ImmedValNeedsReloc(this))
+            {
+                ssize_t cns = additionOp2->AsIntConCommon()->IconValue();
+                if (CheckedOps::AddOverflows(offsetValue, cns, CheckedOps::Signed))
+                {
+                    break;
+                }
+                offsetValue += cns;
+                nullCheckTree = commaOp1EffectiveValue;
+            }
+            break;
         }
 
-        GenTree* commaOp1EffectiveValue = defValue->gtGetOp1()->gtEffectiveVal();
-
-        if (!commaOp1EffectiveValue->OperIs(GT_NULLCHECK))
+        if (!defValue->OperIs(GT_ADD) || defValue->gtOverflow())
         {
-            return nullptr;
+            break;
         }
 
-        GenTree* nullCheckAddress = commaOp1EffectiveValue->gtGetOp1();
-
-        if (!nullCheckAddress->OperIs(GT_LCL_VAR) || (defValue->gtGetOp2()->OperGet() != GT_ADD))
+        GenTree* additionOp1 = defValue->gtGetOp1();
+        GenTree* additionOp2 = defValue->gtGetOp2();
+        if (!additionOp1->OperIs(GT_LCL_VAR) || !additionOp2->IsCnsIntOrI() ||
+            additionOp2->AsIntConCommon()->ImmedValNeedsReloc(this))
         {
-            return nullptr;
+            break;
         }
 
-        // We found a candidate for 'y' in the pattern above.
-
-        GenTree* additionNode = defValue->gtGetOp2();
-        GenTree* additionOp1  = additionNode->gtGetOp1();
-        GenTree* additionOp2  = additionNode->gtGetOp2();
-        if (additionOp1->OperIs(GT_LCL_VAR) &&
-            (additionOp1->AsLclVarCommon()->GetLclNum() == nullCheckAddress->AsLclVarCommon()->GetLclNum()) &&
-            (additionOp2->IsCnsIntOrI()))
+        unsigned nextSsaNum = additionOp1->AsLclVarCommon()->GetSsaNum();
+        if (nextSsaNum == SsaConfig::RESERVED_SSA_NUM)
         {
-            offsetValue += additionOp2->AsIntConCommon()->IconValue();
-            nullCheckTree = commaOp1EffectiveValue;
+            break;
         }
+
+        ssize_t cns = additionOp2->AsIntConCommon()->IconValue();
+        if (CheckedOps::AddOverflows(offsetValue, cns, CheckedOps::Signed))
+        {
+            break;
+        }
+
+        offsetValue += cns;
+        curLclNum     = additionOp1->AsLclVarCommon()->GetLclNum();
+        curSsaNum     = nextSsaNum;
+        nullCheckTree = lookupNullCheck(curLclNum, curSsaNum);
     }
 
-    if (fgIsBigOffset(offsetValue))
+    if ((offsetValue < 0) || fgIsBigOffset(static_cast<size_t>(offsetValue)))
     {
         return nullptr;
     }
