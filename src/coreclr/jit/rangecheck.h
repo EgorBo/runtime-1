@@ -304,6 +304,13 @@ struct Range
     }
 };
 
+enum class RangeMonotonicity
+{
+    None,
+    Increasing,
+    Decreasing,
+};
+
 // Helpers for operations performed on ranges
 struct RangeOps
 {
@@ -567,9 +574,9 @@ struct RangeOps
         return Range(Limit(Limit::keConstant, numLo / divHi), Limit(Limit::keConstant, numHi / divLo));
     }
 
-    // Given two ranges "r1" and "r2", do a Phi merge. If "monIncreasing" is true,
-    // then ignore the dependent variables for the lower bound but not for the upper bound.
-    static Range Merge(const Range& r1, const Range& r2, bool monIncreasing)
+    // Given two ranges "r1" and "r2", do a Phi merge. When monotonic, ignore dependent
+    // limits on the bounded side (lower bound for Increasing, upper bound for Decreasing).
+    static Range Merge(const Range& r1, const Range& r2, RangeMonotonicity monotonicity)
     {
         assert(r1.IsValid());
         assert(r2.IsValid());
@@ -592,7 +599,7 @@ struct RangeOps
         }
         else if (r1lo.IsDependent() || r2lo.IsDependent())
         {
-            if (monIncreasing)
+            if (monotonicity == RangeMonotonicity::Increasing)
             {
                 result.lLimit = r1lo.IsDependent() ? r2lo : r1lo;
             }
@@ -613,7 +620,14 @@ struct RangeOps
         }
         else if (r1hi.IsDependent() || r2hi.IsDependent())
         {
-            result.uLimit = Limit(Limit::keDependent);
+            if (monotonicity == RangeMonotonicity::Decreasing)
+            {
+                result.uLimit = r1hi.IsDependent() ? r2hi : r1hi;
+            }
+            else
+            {
+                result.uLimit = Limit(Limit::keDependent);
+            }
         }
 
         if (r1lo.IsConstant() && r2lo.IsConstant())
@@ -903,21 +917,26 @@ private:
     void OptimizeRangeCheck(BasicBlock* block, Statement* stmt, GenTree* tree);
 
     // Internal worker for GetRange.
-    Range GetRangeWorker(BasicBlock* block, GenTree* expr, bool monIncreasing DEBUGARG(int indent));
+    Range GetRangeWorker(BasicBlock* block, GenTree* expr, RangeMonotonicity monotonicity DEBUGARG(int indent));
 
     // Given the local variable, first find the definition of the local and find the range of the rhs.
     // Helper for GetRangeWorker.
-    Range ComputeRangeForLocalDef(GenTreeLclVarCommon* lcl, bool monIncreasing DEBUGARG(int indent));
+    Range ComputeRangeForLocalDef(GenTreeLclVarCommon* lcl, RangeMonotonicity monotonicity DEBUGARG(int indent));
 
     // Compute the range, rather than retrieve a cached value. Helper for GetRangeWorker.
-    Range ComputeRange(BasicBlock* block, GenTree* expr, bool monIncreasing DEBUGARG(int indent));
+    Range ComputeRange(BasicBlock* block, GenTree* expr, RangeMonotonicity monotonicity DEBUGARG(int indent));
 
     // Compute the range for the op1 and op2 for the given binary operator.
-    Range ComputeRangeForBinOp(BasicBlock* block, GenTreeOp* binop, bool monIncreasing DEBUGARG(int indent));
+    Range ComputeRangeForBinOp(BasicBlock*                    block,
+                               GenTreeOp*                     binop,
+                               RangeMonotonicity monotonicity DEBUGARG(int indent));
 
     // Merge assertions from AssertionProp's flags, for the corresponding "phiArg."
     // Requires "pRange" to contain range that is computed partially.
-    void MergeAssertion(BasicBlock* block, GenTree* phiArg, Range* pRange, bool monIncreasing DEBUGARG(int indent));
+    void MergeAssertion(BasicBlock*                    block,
+                        GenTree*                       phiArg,
+                        Range*                         pRange,
+                        RangeMonotonicity monotonicity DEBUGARG(int indent));
 
     // Inspect the "assertions" and extract assertions about the given "phiArg" and
     // refine the "pRange" value.
@@ -971,15 +990,15 @@ private:
     // Does the current "expr", which is a use, involve a definition that overflows.
     bool ComputeDoesOverflow(BasicBlock* block, GenTree* expr, const Range& range);
 
-    // Widen the range by first checking if the induction variable is monotonically increasing.
+    // Widen the range by checking if the induction variable is monotonic.
     // Requires "pRange" to be partially computed.
     void Widen(BasicBlock* block, GenTree* tree, Range* pRange);
 
-    // Is the binary operation increasing the value.
-    bool IsBinOpMonotonicallyIncreasing(GenTreeOp* binop, bool rejectNegativeConst);
+    // Check if the binary operation is monotonic in the given direction.
+    bool IsBinOpMonotonic(GenTreeOp* binop, RangeMonotonicity monotonicity, bool requireSign);
 
-    // Given an expression trace its value to check if it is monotonically increasing.
-    bool IsMonotonicallyIncreasing(GenTree* tree, bool rejectNegativeConst);
+    // Trace an expression to check if it is monotonic in the given direction.
+    bool IsMonotonic(GenTree* tree, RangeMonotonicity monotonicity, bool requireSign);
 
     // We allocate a budget to avoid walking long UD chains. When traversing each link in the UD
     // chain, we decrement the budget. When the budget hits 0, then no more range check optimization

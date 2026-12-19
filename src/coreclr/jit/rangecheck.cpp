@@ -319,7 +319,7 @@ void RangeCheck::Widen(BasicBlock* block, GenTree* tree, Range* pRange)
         (lowerLimit.IsConstant() && (lowerLimit.GetConstant() < 0)))
     {
         // To determine the lower bound, ask if the loop increases monotonically.
-        bool increasing = IsMonotonicallyIncreasing(tree, false);
+        bool increasing = IsMonotonic(tree, RangeMonotonicity::Increasing, false);
         if (increasing)
         {
             JITDUMP("[%06d] is monotonically increasing.\n", Compiler::dspTreeID(tree));
@@ -334,8 +334,15 @@ void RangeCheck::Widen(BasicBlock* block, GenTree* tree, Range* pRange)
             }
 
             ClearRangeMap();
-            Range widened = GetRangeWorker(block, tree, true DEBUGARG(0));
-            if (!lowerLimit.IsConstant())
+            Range widened = GetRangeWorker(block, tree, RangeMonotonicity::Increasing DEBUGARG(0));
+            if (widened.LowerLimit().IsBinOpArray() &&
+                !m_compiler->optIsBoundInvariantInLoopsOf(m_compiler->optConservativeNormalVN(tree),
+                                                          widened.LowerLimit().vn))
+            {
+                JITDUMP("[%06d] lower limit bound is not invariant in loop, not widening.\n",
+                        Compiler::dspTreeID(tree));
+            }
+            else if (!lowerLimit.IsConstant())
             {
                 *pRange = widened;
             }
@@ -352,17 +359,41 @@ void RangeCheck::Widen(BasicBlock* block, GenTree* tree, Range* pRange)
             }
         }
     }
+
+    // Symmetrically, try to deduce a dependent upper bound from seeds of a decreasing loop.
+    const Limit upperLimit = range.UpperLimit();
+    if (upperLimit.IsDependent() || upperLimit.IsUnknown())
+    {
+        bool decreasing = IsMonotonic(tree, RangeMonotonicity::Decreasing, false);
+        if (decreasing)
+        {
+            JITDUMP("[%06d] is monotonically decreasing.\n", Compiler::dspTreeID(tree));
+            ClearRangeMap();
+            Range widened = GetRangeWorker(block, tree, RangeMonotonicity::Decreasing DEBUGARG(0));
+            if (!widened.UpperLimit().IsBinOpArray() ||
+                m_compiler->optIsBoundInvariantInLoopsOf(m_compiler->optConservativeNormalVN(tree),
+                                                         widened.UpperLimit().vn))
+            {
+                *pRange = widened;
+            }
+            else
+            {
+                JITDUMP("[%06d] upper limit bound is not invariant in loop, not widening.\n",
+                        Compiler::dspTreeID(tree));
+            }
+        }
+    }
 }
 
-bool RangeCheck::IsBinOpMonotonicallyIncreasing(GenTreeOp* binop, bool rejectNegativeConst)
+bool RangeCheck::IsBinOpMonotonic(GenTreeOp* binop, RangeMonotonicity monotonicity, bool requireSign)
 {
     assert(binop->OperIs(GT_ADD));
+    assert(monotonicity != RangeMonotonicity::None);
 
     GenTree* op1 = binop->gtGetOp1();
     GenTree* op2 = binop->gtGetOp2();
 
-    JITDUMP("[RangeCheck::IsBinOpMonotonicallyIncreasing] [%06d], [%06d]\n", Compiler::dspTreeID(op1),
-            Compiler::dspTreeID(op2));
+    JITDUMP("[RangeCheck::IsBinOpMonotonic] [%06d], [%06d]\n", Compiler::dspTreeID(op1), Compiler::dspTreeID(op2));
 
     // Canonicalize to (lclVar + {lclVar|const}).
     if (op2->OperIs(GT_LCL_VAR))
@@ -372,34 +403,38 @@ bool RangeCheck::IsBinOpMonotonicallyIncreasing(GenTreeOp* binop, bool rejectNeg
 
     if (!op1->OperIs(GT_LCL_VAR))
     {
-        JITDUMP("Not monotonically increasing because op1 is not lclVar.\n");
+        JITDUMP("Not monotonic because op1 is not lclVar.\n");
         return false;
     }
     switch (op2->OperGet())
     {
         case GT_LCL_VAR:
-            // When adding two local variables, we also must ensure that any constant is non-negative.
-            return IsMonotonicallyIncreasing(op1, true) && IsMonotonicallyIncreasing(op2, true);
+            // When adding two local variables, both operands must have the matching sign.
+            return IsMonotonic(op1, monotonicity, true) && IsMonotonic(op2, monotonicity, true);
 
         case GT_CNS_INT:
-            if (op2->AsIntConCommon()->IconValue() < 0)
+        {
+            ssize_t cns = op2->AsIntConCommon()->IconValue();
+            if ((monotonicity == RangeMonotonicity::Increasing) ? (cns < 0) : (cns > 0))
             {
-                JITDUMP("Not monotonically increasing because of encountered negative constant\n");
+                JITDUMP("Not monotonic because of encountered constant with opposite sign\n");
                 return false;
             }
 
-            return IsMonotonicallyIncreasing(op1, rejectNegativeConst);
+            return IsMonotonic(op1, monotonicity, requireSign);
+        }
 
         default:
-            JITDUMP("Not monotonically increasing because expression is not recognized.\n");
+            JITDUMP("Not monotonic because expression is not recognized.\n");
             return false;
     }
 }
 
-// The parameter rejectNegativeConst is true when we are adding two local vars (see above)
-bool RangeCheck::IsMonotonicallyIncreasing(GenTree* expr, bool rejectNegativeConst)
+// The parameter requireSign is true when we are adding two local vars (see above).
+bool RangeCheck::IsMonotonic(GenTree* expr, RangeMonotonicity monotonicity, bool requireSign)
 {
-    JITDUMP("[RangeCheck::IsMonotonicallyIncreasing] [%06d]\n", Compiler::dspTreeID(expr));
+    assert(monotonicity != RangeMonotonicity::None);
+    JITDUMP("[RangeCheck::IsMonotonic] [%06d]\n", Compiler::dspTreeID(expr));
 
     if (IsOverBudget())
     {
@@ -407,9 +442,9 @@ bool RangeCheck::IsMonotonicallyIncreasing(GenTree* expr, bool rejectNegativeCon
     }
     m_nVisitBudget--;
 
-    // Add hashtable entry for expr. A tree visited without rejectNegativeConst may
-    // still have a negative constant input, so track the two kinds of walks separately.
-    SearchPath* const searchPath     = rejectNegativeConst ? GetRejectNegativeSearchPath() : GetSearchPath();
+    // Add hashtable entry for expr. A tree visited without requireSign may
+    // still have an opposite-sign constant input, so track the two kinds of walks separately.
+    SearchPath* const searchPath     = requireSign ? GetRejectNegativeSearchPath() : GetSearchPath();
     bool              alreadyPresent = searchPath->Set(expr, nullptr, SearchPath::Overwrite);
     if (alreadyPresent)
     {
@@ -434,30 +469,38 @@ bool RangeCheck::IsMonotonicallyIncreasing(GenTree* expr, bool rejectNegativeCon
         return false;
     }
 
-    // If expr is constant, then it is not part of the dependency
-    // loop which has to increase monotonically.
+    // If expr is constant, then it is not part of the dependency loop.
     ValueNum vn = expr->gtVNPair.GetConservative();
     if (m_compiler->vnStore->IsVNInt32Constant(vn))
     {
-        if (rejectNegativeConst)
+        if (requireSign)
         {
             int cons = m_compiler->vnStore->ConstantValue<int>(vn);
-            return (cons >= 0);
+            return (monotonicity == RangeMonotonicity::Increasing) ? (cons >= 0) : (cons <= 0);
         }
         else
         {
             return true;
         }
     }
+    // Preferred bound and array length are non-cyclic leaves in ComputeRange.
+    else if (((m_preferredBound != ValueNumStore::NoVN) && (vn == m_preferredBound)) || expr->OperIs(GT_ARR_LENGTH))
+    {
+        if (requireSign)
+        {
+            return (monotonicity == RangeMonotonicity::Increasing) && expr->OperIs(GT_ARR_LENGTH);
+        }
+        return true;
+    }
     // If the expr is local, then try to find the def of the local.
     else if (expr->IsLocal())
     {
         LclSsaVarDsc* ssaDef = GetSsaDefStore(expr->AsLclVarCommon());
-        return (ssaDef != nullptr) && IsMonotonicallyIncreasing(ssaDef->GetDefNode()->Data(), rejectNegativeConst);
+        return (ssaDef != nullptr) && IsMonotonic(ssaDef->GetDefNode()->Data(), monotonicity, requireSign);
     }
     else if (expr->OperIs(GT_ADD))
     {
-        return IsBinOpMonotonicallyIncreasing(expr->AsOp(), rejectNegativeConst);
+        return IsBinOpMonotonic(expr->AsOp(), monotonicity, requireSign);
     }
     else if (expr->OperIs(GT_PHI))
     {
@@ -468,9 +511,9 @@ bool RangeCheck::IsMonotonicallyIncreasing(GenTree* expr, bool rejectNegativeCon
             {
                 continue;
             }
-            if (!IsMonotonicallyIncreasing(use.GetNode(), rejectNegativeConst))
+            if (!IsMonotonic(use.GetNode(), monotonicity, requireSign))
             {
-                JITDUMP("Phi argument not monotonically increasing\n");
+                JITDUMP("Phi argument not monotonic\n");
                 return false;
             }
         }
@@ -478,7 +521,7 @@ bool RangeCheck::IsMonotonicallyIncreasing(GenTree* expr, bool rejectNegativeCon
     }
     else if (expr->OperIs(GT_COMMA))
     {
-        return IsMonotonicallyIncreasing(expr->gtEffectiveVal(), rejectNegativeConst);
+        return IsMonotonic(expr->gtEffectiveVal(), monotonicity, requireSign);
     }
     JITDUMP("Unknown tree type\n");
     return false;
@@ -1079,7 +1122,7 @@ Range RangeCheck::GetRangeFromAssertionsWorker(
 
         // If phiRange is not yet set, set it to the first edgeRange
         // else merge it with the new edgeRange. Example: [10..100] U [50..150] = [10..150]
-        phiRange = phiRange.IsUndef() ? edgeRange : RangeOps::Merge(phiRange, edgeRange, false);
+        phiRange = phiRange.IsUndef() ? edgeRange : RangeOps::Merge(phiRange, edgeRange, RangeMonotonicity::None);
 
         // if any edge produces a non-constant range, we abort further processing
         // We also give up if the range is full, as it won't help tighten the result.
@@ -1343,7 +1386,10 @@ void RangeCheck::MergeEdgeAssertionsWorker(Compiler*                        comp
         return;
     }
 
-    if (!comp->optAssertionHasAssertionsForVN(normalLclVN))
+    ValueNum addOpVN;
+    if (!comp->optAssertionHasAssertionsForVN(normalLclVN) &&
+        (!comp->vnStore->IsVNBinFuncWithConst<int>(normalLclVN, VNF_ADD, &addOpVN, nullptr) ||
+         !comp->optAssertionHasAssertionsForVN(addOpVN)))
     {
         return;
     }
@@ -1962,7 +2008,10 @@ public:
 
 // Merge assertions from the pred edges of the block, i.e., check for any assertions about "op's" value numbers for phi
 // arguments. If not a phi argument, check if we have assertions about local variables.
-void RangeCheck::MergeAssertion(BasicBlock* block, GenTree* op, Range* pRange, bool monIncreasing DEBUGARG(int indent))
+void RangeCheck::MergeAssertion(BasicBlock*                    block,
+                                GenTree*                       op,
+                                Range*                         pRange,
+                                RangeMonotonicity monotonicity DEBUGARG(int indent))
 {
     JITDUMP("Merging assertions from pred edges of " FMT_BB " for op [%06d] " FMT_VN "\n", block->bbNum,
             Compiler::dspTreeID(op), m_compiler->vnStore->VNConservativeNormalValue(op->gtVNPair));
@@ -2031,11 +2080,19 @@ void RangeCheck::MergeAssertion(BasicBlock* block, GenTree* op, Range* pRange, b
         Range merged = *pRange;
         MergeEdgeAssertions(op->AsLclVarCommon(), assertions, &merged);
 
-        // A monotonic walk takes the lower limit of a loop from its seeds (see RangeOps::Merge),
-        // so it must not use path-specific assertions that raise it.
-        if (monIncreasing)
+        // A monotonic walk takes the loop's bounded side from its seeds (see RangeOps::Merge),
+        // so it must not tighten that side with path-specific assertions.
+        if (monotonicity == RangeMonotonicity::Increasing)
         {
             merged.lLimit = pRange->LowerLimit();
+            if (!merged.IsValid())
+            {
+                return;
+            }
+        }
+        else if (monotonicity == RangeMonotonicity::Decreasing)
+        {
+            merged.uLimit = pRange->UpperLimit();
             if (!merged.IsValid())
             {
                 return;
@@ -2046,7 +2103,9 @@ void RangeCheck::MergeAssertion(BasicBlock* block, GenTree* op, Range* pRange, b
 }
 
 // Compute the range for a binary operation.
-Range RangeCheck::ComputeRangeForBinOp(BasicBlock* block, GenTreeOp* binop, bool monIncreasing DEBUGARG(int indent))
+Range RangeCheck::ComputeRangeForBinOp(BasicBlock*                    block,
+                                       GenTreeOp*                     binop,
+                                       RangeMonotonicity monotonicity DEBUGARG(int indent))
 {
     assert(genActualType(binop) == TYP_INT);
     assert(binop->OperIs(GT_ADD, GT_OR, GT_XOR, GT_AND, GT_RSH, GT_RSZ, GT_LSH, GT_UMOD, GT_MUL));
@@ -2083,7 +2142,7 @@ Range RangeCheck::ComputeRangeForBinOp(BasicBlock* block, GenTreeOp* binop, bool
     }
 
     // Get range (cached or compute) for an operand, merging assertions as needed.
-    auto getRange = [this, block, monIncreasing DEBUGARG(indent)](GenTree* op) -> Range {
+    auto getRange = [this, block, monotonicity DEBUGARG(indent)](GenTree* op) -> Range {
         Range* opRangeCached = nullptr;
         Range  opRange       = Limit(Limit::keUndef);
         // Check if the range value is already cached.
@@ -2092,8 +2151,8 @@ Range RangeCheck::ComputeRangeForBinOp(BasicBlock* block, GenTreeOp* binop, bool
             // If we already have the op in the path, then, just rely on assertions, else
             // find the range.
             opRange = GetSearchPath()->Lookup(op) ? Range(Limit(Limit::keDependent))
-                                                  : GetRangeWorker(block, op, monIncreasing DEBUGARG(indent));
-            MergeAssertion(block, op, &opRange, monIncreasing DEBUGARG(indent + 1));
+                                                  : GetRangeWorker(block, op, monotonicity DEBUGARG(indent));
+            MergeAssertion(block, op, &opRange, monotonicity DEBUGARG(indent + 1));
         }
         else
         {
@@ -2178,7 +2237,7 @@ Range RangeCheck::GetRangeFromType(var_types type)
 }
 
 // Compute the range for a local var definition.
-Range RangeCheck::ComputeRangeForLocalDef(GenTreeLclVarCommon* lcl, bool monIncreasing DEBUGARG(int indent))
+Range RangeCheck::ComputeRangeForLocalDef(GenTreeLclVarCommon* lcl, RangeMonotonicity monotonicity DEBUGARG(int indent))
 {
     LclSsaVarDsc* ssaDef = GetSsaDefStore(lcl);
     if (ssaDef == nullptr)
@@ -2193,7 +2252,7 @@ Range RangeCheck::ComputeRangeForLocalDef(GenTreeLclVarCommon* lcl, bool monIncr
         JITDUMP("----------------------------------------------------\n");
     }
 #endif
-    return GetRangeWorker(ssaDef->GetBlock(), ssaDef->GetDefNode()->Data(), monIncreasing DEBUGARG(indent));
+    return GetRangeWorker(ssaDef->GetBlock(), ssaDef->GetDefNode()->Data(), monotonicity DEBUGARG(indent));
 }
 
 // Get the limit's maximum possible value.
@@ -2256,9 +2315,16 @@ int RangeCheck::GetLimitMin(const Limit& limit)
 bool RangeCheck::AddOverflows(const Range& range1, const Range& range2)
 {
     int max1;
+    if (!GetLimitMax(range1.UpperLimit(), &max1))
+    {
+        max1 = INT_MAX;
+    }
     int max2;
-    if (!GetLimitMax(range1.UpperLimit(), &max1) || !GetLimitMax(range2.UpperLimit(), &max2) ||
-        IntAddOverflows(max1, max2))
+    if (!GetLimitMax(range2.UpperLimit(), &max2))
+    {
+        max2 = INT_MAX;
+    }
+    if (IntAddOverflows(max1, max2))
     {
         return true;
     }
@@ -2366,13 +2432,13 @@ bool RangeCheck::DoesVarDefOverflow(BasicBlock* block, GenTreeLclVarCommon* lcl,
     // We can use intermediate assertions about the local to prove that any
     // overflow on this path does not matter for the range computed.
     Range assertionRange = Range(Limit(Limit::keUnknown));
-    MergeAssertion(block, lcl, &assertionRange, false DEBUGARG(0));
+    MergeAssertion(block, lcl, &assertionRange, RangeMonotonicity::None DEBUGARG(0));
 
     // But only if the range from the assertion is at least as strict as the range
     // assumed for the local by its user; otherwise we might still have used the def's
     // value to tighten that range. A dependent limit doesn't qualify:
     // Widen resolves it later assuming the defs don't overflow.
-    Range merged = RangeOps::Merge(range, assertionRange, false);
+    Range merged = RangeOps::Merge(range, assertionRange, RangeMonotonicity::None);
     if (!range.LowerLimit().IsDependent() && !range.UpperLimit().IsDependent() &&
         merged.LowerLimit().Equals(range.LowerLimit()) && merged.UpperLimit().Equals(range.UpperLimit()))
     {
@@ -2509,7 +2575,7 @@ bool RangeCheck::ComputeDoesOverflow(BasicBlock* block, GenTree* expr, const Ran
 //   while merging phi node. eg.: merge((0, dep), (dep, dep)) = (0, dep),
 //   merge((0, 1), (dep, dep)) = (0, dep), merge((0, 5), (dep, 10)) = (0, 10).
 //
-Range RangeCheck::ComputeRange(BasicBlock* block, GenTree* expr, bool monIncreasing DEBUGARG(int indent))
+Range RangeCheck::ComputeRange(BasicBlock* block, GenTree* expr, RangeMonotonicity monotonicity DEBUGARG(int indent))
 {
     bool  newlyAdded = !GetSearchPath()->Set(expr, block, SearchPath::Overwrite);
     Range range      = Limit(Limit::keUndef);
@@ -2570,19 +2636,19 @@ Range RangeCheck::ComputeRange(BasicBlock* block, GenTree* expr, bool monIncreas
     // If local, find the definition from the def map and evaluate the range for rhs.
     else if (expr->IsLocal())
     {
-        range = ComputeRangeForLocalDef(expr->AsLclVarCommon(), monIncreasing DEBUGARG(indent + 1));
+        range = ComputeRangeForLocalDef(expr->AsLclVarCommon(), monotonicity DEBUGARG(indent + 1));
         // Phi arguments need edge assertions, not the assertions of a block that jump threading may have bypassed.
-        MergeAssertion(block, expr, &range, monIncreasing DEBUGARG(indent + 1));
+        MergeAssertion(block, expr, &range, monotonicity DEBUGARG(indent + 1));
     }
     // compute the range for binary operation
     else if (expr->OperIs(GT_XOR, GT_OR, GT_ADD, GT_AND, GT_RSH, GT_RSZ, GT_LSH, GT_UMOD, GT_MUL))
     {
-        range = ComputeRangeForBinOp(block, expr->AsOp(), monIncreasing DEBUGARG(indent + 1));
+        range = ComputeRangeForBinOp(block, expr->AsOp(), monotonicity DEBUGARG(indent + 1));
     }
     else if (expr->OperIs(GT_NEG))
     {
         // Compute range for negation, e.g.: [0..8] -> [-8..0]
-        Range op1Range = GetRangeWorker(block, expr->gtGetOp1(), monIncreasing DEBUGARG(indent + 1));
+        Range op1Range = GetRangeWorker(block, expr->gtGetOp1(), monotonicity DEBUGARG(indent + 1));
         range          = RangeOps::Negate(op1Range);
     }
     // If phi, then compute the range for arguments, calling the result "dependent" when looping begins.
@@ -2598,19 +2664,19 @@ Range RangeCheck::ComputeRange(BasicBlock* block, GenTree* expr, bool monIncreas
             }
             else
             {
-                argRange = GetRangeWorker(block, use.GetNode(), monIncreasing DEBUGARG(indent + 1));
+                argRange = GetRangeWorker(block, use.GetNode(), monotonicity DEBUGARG(indent + 1));
             }
             assert(!argRange.LowerLimit().IsUndef());
             assert(!argRange.UpperLimit().IsUndef());
-            MergeAssertion(block, use.GetNode(), &argRange, monIncreasing DEBUGARG(indent + 1));
+            MergeAssertion(block, use.GetNode(), &argRange, monotonicity DEBUGARG(indent + 1));
             JITDUMP("Merging ranges %s %s:", range.ToString(m_compiler), argRange.ToString(m_compiler));
-            range = RangeOps::Merge(range, argRange, monIncreasing);
+            range = RangeOps::Merge(range, argRange, monotonicity);
             JITDUMP("%s\n", range.ToString(m_compiler));
         }
     }
     else if (expr->OperIs(GT_COMMA))
     {
-        range = GetRangeWorker(block, expr->gtEffectiveVal(), monIncreasing DEBUGARG(indent + 1));
+        range = GetRangeWorker(block, expr->gtEffectiveVal(), monotonicity DEBUGARG(indent + 1));
     }
     else if (expr->OperIs(GT_ARR_LENGTH))
     {
@@ -2664,7 +2730,7 @@ bool RangeCheck::TryGetRange(BasicBlock* block, GenTree* expr, Range* pRange, Va
     ClearRangeMap();
     ClearSearchPath();
 
-    Range range = GetRangeWorker(block, expr, false DEBUGARG(0));
+    Range range = GetRangeWorker(block, expr, RangeMonotonicity::None DEBUGARG(0));
     assert(range.IsValid());
     if (range.UpperLimit().IsUnknown() || range.LowerLimit().IsUnknown())
     {
@@ -2699,15 +2765,15 @@ bool RangeCheck::TryGetRange(BasicBlock* block, GenTree* expr, Range* pRange, Va
 //    needed to obtain cached ranges quickly.
 //
 // Arguments:
-//    block         - the block that contains `expr`;
-//    expr          - expression to compute the range for;
-//    monIncreasing - true if `expr` is proven to be monotonically increasing;
-//    indent        - debug printing indent.
+//    block        - the block that contains `expr`;
+//    expr         - expression to compute the range for;
+//    monotonicity - monotonicity direction when widening a loop variable;
+//    indent       - debug printing indent.
 //
 // Return Value:
 //    expr's range
 //
-Range RangeCheck::GetRangeWorker(BasicBlock* block, GenTree* expr, bool monIncreasing DEBUGARG(int indent))
+Range RangeCheck::GetRangeWorker(BasicBlock* block, GenTree* expr, RangeMonotonicity monotonicity DEBUGARG(int indent))
 {
 #ifdef DEBUG
     if (m_compiler->verbose)
@@ -2722,7 +2788,7 @@ Range RangeCheck::GetRangeWorker(BasicBlock* block, GenTree* expr, bool monIncre
 
     Range* pRange = nullptr;
     Range  range =
-        GetRangeMap()->Lookup(expr, &pRange) ? *pRange : ComputeRange(block, expr, monIncreasing DEBUGARG(indent));
+        GetRangeMap()->Lookup(expr, &pRange) ? *pRange : ComputeRange(block, expr, monotonicity DEBUGARG(indent));
 
 #ifdef DEBUG
     if (m_compiler->verbose)
